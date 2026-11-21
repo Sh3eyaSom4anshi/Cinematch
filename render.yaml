@@ -35,8 +35,6 @@ services:
   - type: web
     name: cinematch-frontend
     runtime: static
-    region: oregon
-    plan: free
     branch: main
     buildCommand: "cd frontend && npm install && npm run build"
     staticPublishPath: frontend/dist
@@ -49,5 +47,4 @@ services:
         fromService:
           type: web
           name: cinematch-backend
-          property: url
-          path: /api
+          envVarKey: RENDER_EXTERNAL_URL

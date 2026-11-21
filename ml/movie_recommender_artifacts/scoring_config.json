@@ -1,0 +1,7 @@
+{
+  "content_weight": 0.4,
+  "preference_weight": 0.25,
+  "mood_weight": 0.15,
+  "context_weight": 0.1,
+  "rating_weight": 0.1
+}

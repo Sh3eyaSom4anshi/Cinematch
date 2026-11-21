@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450" width="300" height="450">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#181a24"/>
+      <stop offset="45%" stop-color="#11131a"/>
+      <stop offset="100%" stop-color="#0a0b0e"/>
+    </linearGradient>
+
+    <!-- Subtle Radial Glow -->
+    <radialGradient id="redGlow" cx="50%" cy="40%" r="55%">
+      <stop offset="0%" stop-color="#e50914" stop-opacity="0.18"/>
+      <stop offset="60%" stop-color="#e50914" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#0a0b0e" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Film Icon Gradient -->
+    <linearGradient id="filmGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff3344"/>
+      <stop offset="50%" stop-color="#e50914"/>
+      <stop offset="100%" stop-color="#99060e"/>
+    </linearGradient>
+
+    <!-- Metallic Reel Rim -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4a4f63"/>
+      <stop offset="50%" stop-color="#2a2e3d"/>
+      <stop offset="100%" stop-color="#181a24"/>
+    </linearGradient>
+
+    <!-- Drop Shadow for Icon -->
+    <filter id="iconShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#e50914" flood-opacity="0.35"/>
+    </filter>
+
+    <!-- Border Glow -->
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#e50914" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Card Background -->
+  <rect width="300" height="450" fill="url(#bgGrad)"/>
+  <rect width="300" height="450" fill="url(#redGlow)"/>
+
+  <!-- Inner Stroke / Border -->
+  <rect x="1" y="1" width="298" height="448" rx="8" fill="none" stroke="url(#borderGrad)" stroke-width="1.5"/>
+
+  <!-- Decorative Film Strip Perforations at Top and Bottom -->
+  <g fill="#ffffff" fill-opacity="0.04">
+    <rect x="20" y="16" width="12" height="8" rx="2"/>
+    <rect x="42" y="16" width="12" height="8" rx="2"/>
+    <rect x="64" y="16" width="12" height="8" rx="2"/>
+    <rect x="86" y="16" width="12" height="8" rx="2"/>
+    <rect x="108" y="16" width="12" height="8" rx="2"/>
+    <rect x="130" y="16" width="12" height="8" rx="2"/>
+    <rect x="152" y="16" width="12" height="8" rx="2"/>
+    <rect x="174" y="16" width="12" height="8" rx="2"/>
+    <rect x="196" y="16" width="12" height="8" rx="2"/>
+    <rect x="218" y="16" width="12" height="8" rx="2"/>
+    <rect x="240" y="16" width="12" height="8" rx="2"/>
+    <rect x="262" y="16" width="12" height="8" rx="2"/>
+
+    <rect x="20" y="426" width="12" height="8" rx="2"/>
+    <rect x="42" y="426" width="12" height="8" rx="2"/>
+    <rect x="64" y="426" width="12" height="8" rx="2"/>
+    <rect x="86" y="426" width="12" height="8" rx="2"/>
+    <rect x="108" y="426" width="12" height="8" rx="2"/>
+    <rect x="130" y="426" width="12" height="8" rx="2"/>
+    <rect x="152" y="426" width="12" height="8" rx="2"/>
+    <rect x="174" y="426" width="12" height="8" rx="2"/>
+    <rect x="196" y="426" width="12" height="8" rx="2"/>
+    <rect x="218" y="426" width="12" height="8" rx="2"/>
+    <rect x="240" y="426" width="12" height="8" rx="2"/>
+    <rect x="262" y="426" width="12" height="8" rx="2"/>
+  </g>
+
+  <!-- Central Cinematic Clapperboard / Film Frame Icon -->
+  <g transform="translate(150, 175)" filter="url(#iconShadow)">
+    <!-- Outer Clapper Container -->
+    <rect x="-44" y="-36" width="88" height="72" rx="10" fill="#1c1f2e" stroke="#2c3044" stroke-width="1.5"/>
+
+    <!-- Slanted Clapper Top -->
+    <g transform="rotate(-6, -44, -36)">
+      <rect x="-44" y="-52" width="88" height="18" rx="4" fill="#151722" stroke="#2c3044" stroke-width="1.5"/>
+      <!-- Striped Stripes -->
+      <path d="M-34 -52 L-22 -34 L-28 -34 L-40 -52 Z" fill="#e50914"/>
+      <path d="M-12 -52 L0 -34 L-6 -34 L-18 -52 Z" fill="#e50914"/>
+      <path d="M10 -52 L22 -34 L16 -34 L4 -52 Z" fill="#e50914"/>
+      <path d="M32 -52 L44 -34 L38 -34 L26 -52 Z" fill="#e50914"/>
+    </g>
+
+    <!-- Glowing Play / Film Center Symbol -->
+    <circle cx="0" cy="4" r="20" fill="url(#filmGrad)"/>
+    <polygon points="-5,-4 8,4 -5,12" fill="#ffffff"/>
+  </g>
+
+  <!-- CineMatch Branding -->
+  <g text-anchor="middle" font-family="'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+    <!-- Brand Name -->
+    <text x="150" y="275" font-size="16" font-weight="900" letter-spacing="2.5">
+      <tspan fill="#ffffff">CINE</tspan>
+      <tspan fill="#e50914">MATCH</tspan>
+    </text>
+
+    <!-- Subtitle / Placeholder badge -->
+    <text x="150" y="300" font-size="10" font-weight="600" fill="#71788e" letter-spacing="1.5">
+      OFFICIAL MOVIE POSTER
+    </text>
+
+    <!-- Subtle divider line -->
+    <line x1="110" y1="316" x2="190" y2="316" stroke="#25293a" stroke-width="1"/>
+
+    <!-- Placeholder Status Text -->
+    <text x="150" y="340" font-size="11" font-weight="500" fill="#9fa6bc" letter-spacing="0.5">
+      Artwork Unavailable
+    </text>
+    <text x="150" y="358" font-size="9.5" font-weight="400" fill="#545b70" letter-spacing="0.2">
+      Streaming Catalog Reference
+    </text>
+  </g>
+</svg>

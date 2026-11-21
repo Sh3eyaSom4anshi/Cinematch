@@ -1,0 +1,22 @@
+from datetime import datetime
+from app.extensions import db
+
+
+class WatchHistory(db.Model):
+    __tablename__ = "watch_history"
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    movie_id = db.Column(db.Integer, db.ForeignKey("movies.id", ondelete="CASCADE"), nullable=False, index=True)
+    watched_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "user_id": self.user_id,
+            "movie_id": self.movie_id,
+            "tmdb_id": self.movie.tmdb_id if self.movie else None,
+            "imdb_id": self.movie.imdb_id if self.movie else None,
+            "movie": self.movie.to_dict() if self.movie else None,
+            "watched_at": self.watched_at.isoformat() if self.watched_at else None,
+        }

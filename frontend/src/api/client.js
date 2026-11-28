@@ -1,10 +1,15 @@
 import axios from 'axios';
 
-// Ensure API_BASE_URL always resolves to the /api endpoint in both local and production environments
-const rawBase = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000/api';
-const API_BASE_URL = rawBase.replace(/\/+$/, '').endsWith('/api')
-  ? rawBase.replace(/\/+$/, '')
-  : `${rawBase.replace(/\/+$/, '')}/api`;
+// In unified single-URL deployment, frontend and backend share the same origin,
+// so relative '/api' works seamlessly across all domains (Render, custom domain, localhost).
+// If an explicit VITE_API_BASE_URL is provided, normalize and use it.
+const rawBase = import.meta.env.VITE_API_BASE_URL;
+let API_BASE_URL = '/api';
+
+if (rawBase && typeof rawBase === 'string' && rawBase.trim() !== '') {
+  const trimmed = rawBase.trim().replace(/\/+$/, '');
+  API_BASE_URL = trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+}
 
 const client = axios.create({
   baseURL: API_BASE_URL,

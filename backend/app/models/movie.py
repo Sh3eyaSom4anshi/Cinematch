@@ -1,6 +1,10 @@
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from app.extensions import db
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
 
 
 class Movie(db.Model):
@@ -27,8 +31,8 @@ class Movie(db.Model):
     cast = db.Column(db.Text)  # JSON-encoded list
     keywords = db.Column(db.Text)  # JSON-encoded list
     trailer_url = db.Column(db.String(500))
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
 
     # Relationships
     interactions = db.relationship("Interaction", backref="movie", cascade="all, delete-orphan", lazy="dynamic")

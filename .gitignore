@@ -26,7 +26,7 @@ __pycache__/
 .Python
 build/
 develop-eggs/
-dist/
+/dist/
 downloads/
 eggs/
 .eggs/
@@ -42,8 +42,9 @@ share/python-wheels/
 *.egg
 .pytest_cache/
 
-# Frontend Build Output & Caches
-frontend/dist/
+# Frontend Build Output & Caches (Allow production bundle for single-URL unified deployment)
+!frontend/dist
+!frontend/dist/**
 frontend/.cache/
 .oxlintrc.json
 .eslintcache

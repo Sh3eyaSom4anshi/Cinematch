@@ -1,6 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from werkzeug.security import generate_password_hash, check_password_hash
 from app.extensions import db
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
 
 
 class User(db.Model):
@@ -11,8 +15,8 @@ class User(db.Model):
     email = db.Column(db.String(191), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
     avatar = db.Column(db.String(255), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utc_now)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now)
 
     # Relationships
     interactions = db.relationship("Interaction", backref="user", cascade="all, delete-orphan", lazy="dynamic")

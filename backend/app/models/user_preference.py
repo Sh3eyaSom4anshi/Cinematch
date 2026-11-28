@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from app.extensions import db
 
 
@@ -12,7 +12,7 @@ class UserPreference(db.Model):
     onboarded = db.Column(db.Boolean, default=False)
     preferred_mood = db.Column(db.String(50), nullable=True)
     preferred_context = db.Column(db.String(50), nullable=True)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
     def get_favorite_genres(self):
         if not self.favorite_genres:

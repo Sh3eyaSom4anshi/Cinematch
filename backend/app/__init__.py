@@ -1,6 +1,6 @@
 import os
 import logging
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request, send_from_directory
 from sqlalchemy.exc import OperationalError
 from app.config import Config
 from app.extensions import db, jwt, cors
@@ -11,15 +11,25 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(config_class=Config):
-    app = Flask(__name__)
+    # Locate frontend build directory for unified single-URL serving
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    backend_dir = os.path.dirname(base_dir)
+    root_dir = os.path.dirname(backend_dir)
+    dist_dir = os.path.join(root_dir, "frontend", "dist")
+
+    app = Flask(
+        __name__,
+        static_folder=dist_dir,
+        static_url_path="",
+    )
     app.config.from_object(config_class)
 
     # Initialize CORS
-    cors.init_app(
-        app,
-        resources={r"/api/*": {"origins": app.config.get("CORS_ORIGINS", "*")}},
-        supports_credentials=True,
-    )
+    cors_origins = app.config.get("CORS_ORIGINS", "*")
+    if cors_origins == ["*"] or cors_origins == "*":
+        cors.init_app(app, resources={r"/api/*": {"origins": "*"}})
+    else:
+        cors.init_app(app, resources={r"/api/*": {"origins": cors_origins}}, supports_credentials=True)
 
     # Test database connectivity and handle fallback if MySQL is offline
     db_uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
@@ -77,10 +87,36 @@ def create_app(config_class=Config):
         engine = get_engine()
         return jsonify({
             "status": "healthy",
-            "service": "Netflix x IMDb Movie Recommendation API",
+            "service": "CineMatch Movie Recommendation API",
             "ml_engine_loaded": engine.is_loaded,
             "indexed_movies": len(engine.movies_df),
             "database_uri_type": "mysql" if "mysql" in app.config["SQLALCHEMY_DATABASE_URI"] else "sqlite",
+        }), 200
+
+    # SPA Frontend and Static Asset Serving Route (Unified Single-URL Architecture)
+    @app.route("/", defaults={"path": ""})
+    @app.route("/<path:path>")
+    def serve_frontend(path):
+        # 1. Do not intercept /api routes (these return 404 JSON if not matched by blueprints)
+        if path.startswith("api/") or path == "api":
+            return jsonify({"error": "Not found", "message": "API endpoint was not found."}), 404
+
+        # 2. If a physical static file exists in dist (e.g. assets/*, favicon.svg, images/*), serve it
+        target = os.path.join(dist_dir, path)
+        if path != "" and os.path.isfile(target):
+            return send_from_directory(dist_dir, path)
+
+        # 3. SPA Fallback: serve index.html for all client routes (/about, /contact, /movie/<id>, /dashboard, etc.)
+        index_file = os.path.join(dist_dir, "index.html")
+        if os.path.isfile(index_file):
+            return send_from_directory(dist_dir, "index.html")
+
+        # 4. Fallback if frontend build files are not found
+        return jsonify({
+            "service": "CineMatch API & Movie Discovery Platform",
+            "status": "online",
+            "message": "Frontend build files not found in frontend/dist. Build frontend using 'npm --prefix frontend run build'.",
+            "health_check": "/api/health",
         }), 200
 
     # Error Handlers
@@ -98,6 +134,13 @@ def create_app(config_class=Config):
 
     @app.errorhandler(404)
     def not_found(error):
+        # API requests get clean JSON 404
+        if request.path.startswith("/api"):
+            return jsonify({"error": "Not found", "message": "Requested API resource was not found."}), 404
+        # Non-API requests serve SPA index.html so React Router handles the route
+        index_file = os.path.join(dist_dir, "index.html")
+        if os.path.isfile(index_file):
+            return send_from_directory(dist_dir, "index.html")
         return jsonify({"error": "Not found", "message": "Requested resource was not found."}), 404
 
     @app.errorhandler(500)

@@ -45,8 +45,8 @@ export const MovieRow = ({ title, subtitle, movies = [], onWatchlistChange }) =>
       </div>
 
       <div ref={rowRef} style={styles.row}>
-        {movies.map((movie) => (
-          <div key={movie.tmdb_id} style={styles.cardItem}>
+        {movies.map((movie, idx) => (
+          <div key={movie.tmdb_id || movie.id || movie.imdb_id || idx} style={styles.cardItem}>
             <MovieCard
               movie={movie}
               matchScore={movie.final_score || movie.similarity_score}

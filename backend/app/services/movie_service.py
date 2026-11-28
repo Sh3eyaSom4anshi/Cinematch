@@ -6,6 +6,8 @@ from ml.recommendation_engine import get_engine
 
 
 class MovieService:
+    _cached_base_categories: Optional[Dict[str, Any]] = None
+
     @staticmethod
     def get_by_id(identifier: Any) -> Optional[Dict[str, Any]]:
         """Retrieve movie by TMDB ID, internal ID, or IMDb ID."""
@@ -87,22 +89,40 @@ class MovieService:
                 all_genres.update(g_list)
         return sorted([g for g in all_genres if g and g != "(no genres listed)"])
 
-    @staticmethod
-    def get_categories(user_id: Optional[int] = None) -> Dict[str, Any]:
-        """
-        Fetch all 11 curated sections for the home discovery feed:
-        1. hero_spotlight
-        2. trending
-        3. popular
-        4. highest_rated
-        5. recently_released
-        6. recommended_for_you
-        7. because_you_watched
-        8. popular_among_users
-        9. explore_by_genre
-        10. hidden_gems
-        11. continue_discovering (Indian, Korean, International Cinema)
-        """
+    @classmethod
+    def get_categories(cls, user_id: Optional[int] = None) -> Dict[str, Any]:
+        """Fetch all 11 curated sections for the home discovery feed with in-memory caching."""
+        if cls._cached_base_categories is None:
+            cls._cached_base_categories = cls._compute_base_categories()
+
+        if not user_id:
+            return cls._cached_base_categories
+
+        # If user_id is provided, start with base categories and personalize user-specific sections
+        feed = dict(cls._cached_base_categories)
+        try:
+            from app.services.recommendation_service import RecommendationService
+            feed["recommended_for_you"] = RecommendationService.get_recommendations_for_user(
+                user_id=user_id, top_n=16
+            )
+            interactions = RecommendationService.get_user_interactions_payload(user_id)
+            liked = [i for i in interactions if i.get("action") in ("like", "watched") or (i.get("rating") or 0) >= 7.0]
+            if liked:
+                engine = get_engine()
+                target_tmdb = liked[-1]["tmdb_id"]
+                target_movie = engine.get_movie_by_id(target_tmdb)
+                if target_movie:
+                    feed["because_you_watched"] = {
+                        "source_movie_title": target_movie["title"],
+                        "movies": engine.get_similar_movies(target_tmdb, top_n=16),
+                    }
+        except Exception:
+            pass
+        return feed
+
+    @classmethod
+    def _compute_base_categories(cls) -> Dict[str, Any]:
+        """Compute the base 11 curated discovery rails once and cache in memory."""
         engine = get_engine()
         df = engine.movies_df
 
@@ -141,31 +161,19 @@ class MovieService:
         )
         recently_released = fmt_list(recent_df, 16)
 
-        # 6. Recommended For You
+        # 6. Recommended For You (Curated base recommendation for anonymous visitors)
         from app.services.recommendation_service import RecommendationService
         recommended_for_you = RecommendationService.get_recommendations_for_user(
-            user_id=user_id, top_n=16
+            user_id=None, top_n=16
         )
 
         # 7. Because You Watched
         because_you_watched = []
         source_movie_title = None
-        if user_id:
-            interactions = RecommendationService.get_user_interactions_payload(user_id)
-            liked = [i for i in interactions if i.get("action") in ("like", "watched") or (i.get("rating") or 0) >= 7.0]
-            if liked:
-                target_tmdb = liked[-1]["tmdb_id"]
-                target_movie = engine.get_movie_by_id(target_tmdb)
-                if target_movie:
-                    source_movie_title = target_movie["title"]
-                    because_you_watched = engine.get_similar_movies(target_tmdb, top_n=16)
-
-        if not because_you_watched:
-            # Fallback to Inception or The Dark Knight
-            target_movie = engine.get_movie_by_id(27205) or engine.get_movie_by_id(155)  # Inception or Dark Knight
-            if target_movie:
-                source_movie_title = target_movie["title"]
-                because_you_watched = engine.get_similar_movies(target_movie["tmdb_id"], top_n=16)
+        target_movie = engine.get_movie_by_id(27205) or engine.get_movie_by_id(155)  # Inception or Dark Knight
+        if target_movie:
+            source_movie_title = target_movie["title"]
+            because_you_watched = engine.get_similar_movies(target_movie["tmdb_id"], top_n=16)
 
         # 8. Popular Among Users (MovieLens collaborative interaction volume)
         ml_popular_df = df[df["movielens_id"].notna()].sort_values(by="imdb_votes", ascending=False)

@@ -54,13 +54,16 @@ def create_app(config_class=Config):
     db.init_app(app)
     jwt.init_app(app)
 
-    # Pre-load ML Recommendation Engine once at startup
+    # Pre-load ML Recommendation Engine and pre-warm categories feed at startup
     try:
         logger.info("Initializing ML recommendation engine...")
         get_engine()
         logger.info("ML recommendation engine ready.")
+        from app.services.movie_service import MovieService
+        MovieService.get_categories()
+        logger.info("Home discovery categories pre-warmed successfully.")
     except Exception as e:
-        logger.error(f"Failed to pre-load ML recommendation engine: {e}")
+        logger.error(f"Failed to pre-load ML recommendation engine or categories: {e}")
 
     # Register blueprints
     from app.routes.auth import auth_bp

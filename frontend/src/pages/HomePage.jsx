@@ -12,24 +12,61 @@ export const HomePage = () => {
   const { isAuthenticated } = useAuth();
   const [categories, setCategories] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [activeGenreTab, setActiveGenreTab] = useState('action');
 
-  useEffect(() => {
-    const fetchHomeData = async () => {
-      try {
-        const catsRes = await moviesApi.getCategories();
+  const fetchHomeData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const catsRes = await moviesApi.getCategories();
+      if (catsRes && typeof catsRes === 'object' && Object.keys(catsRes).length > 0) {
         setCategories(catsRes);
-      } catch (err) {
-        console.error('Error loading homepage data:', err);
-      } finally {
-        setLoading(false);
+        return;
       }
-    };
+      throw new Error('Empty category response');
+    } catch (err) {
+      console.warn('Primary discovery feed request failed, trying fallback movies list:', err);
+      // Fallback: fetch general movies catalog so home is NEVER empty!
+      try {
+        const fallbackRes = await moviesApi.getMovies({ limit: 40 });
+        const list = fallbackRes?.results || (Array.isArray(fallbackRes) ? fallbackRes : []);
+        if (list && list.length > 0) {
+          setCategories({
+            hero_spotlight: list.slice(0, 5),
+            trending: list.slice(0, 16),
+            top_rated: list.slice(5, 21),
+            popular: list.slice(10, 26),
+            highest_rated: list.slice(5, 21),
+            recently_released: list.slice(15, 31),
+            recommended_for_you: list.slice(0, 16),
+            hidden_gems: list.slice(20, 36),
+            explore_by_genre: {
+              action: list.filter((m) => m.genres?.includes('Action')).slice(0, 12),
+              drama: list.filter((m) => m.genres?.includes('Drama')).slice(0, 12),
+              scifi: list.filter((m) => m.genres?.includes('Sci-Fi') || m.genres?.includes('Science Fiction')).slice(0, 12),
+            },
+          });
+          return;
+        }
+      } catch (fallbackErr) {
+        console.error('Fallback movie fetch also failed:', fallbackErr);
+      }
+      setError('Unable to load movies. Please check your connection and retry.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => {
     fetchHomeData();
   }, [isAuthenticated]);
 
-  const featuredMovie = categories?.hero_spotlight?.[0] || categories?.trending?.[0];
+  const featuredMovie =
+    categories?.hero_spotlight?.[0] ||
+    categories?.trending?.[0] ||
+    categories?.popular?.[0] ||
+    categories?.highest_rated?.[0];
   const genresMap = categories?.explore_by_genre || {};
   const genreKeys = Object.keys(genresMap);
 
@@ -37,9 +74,11 @@ export const HomePage = () => {
     <div style={styles.page}>
       {/* 1. HERO SPOTLIGHT */}
       {loading ? (
-        <div style={{ height: '62vh', backgroundColor: '#0a0b0e' }} />
+        <div style={{ height: '55vh', backgroundColor: '#0a0b0e', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div className="skeleton" style={{ width: '92%', height: '85%', borderRadius: '12px' }} />
+        </div>
       ) : (
-        <HeroBanner movie={featuredMovie} />
+        featuredMovie && <HeroBanner movie={featuredMovie} />
       )}
 
       <div className="container" style={styles.contentContainer}>
@@ -49,6 +88,30 @@ export const HomePage = () => {
             <MovieRowSkeleton />
             <MovieRowSkeleton />
           </>
+        ) : error && !categories ? (
+          <div style={{ padding: '3rem 1rem', textAlign: 'center' }}>
+            <div
+              style={{
+                backgroundColor: 'rgba(229, 9, 20, 0.08)',
+                border: '1px solid rgba(229, 9, 20, 0.3)',
+                borderRadius: '12px',
+                padding: '2.5rem 1.5rem',
+                maxWidth: '520px',
+                margin: '0 auto',
+              }}
+            >
+              <Film size={44} color="var(--accent-crimson)" style={{ margin: '0 auto 1rem auto' }} />
+              <h3 style={{ color: '#fff', fontSize: '1.25rem', marginBottom: '0.5rem', fontWeight: 700 }}>
+                Unable to load movie catalogue
+              </h3>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '1.5rem', lineHeight: 1.5 }}>
+                {error}
+              </p>
+              <button onClick={fetchHomeData} className="btn btn-primary" style={{ margin: '0 auto' }}>
+                Retry Loading Movies
+              </button>
+            </div>
+          </div>
         ) : (
           <>
             {/* 2. TRENDING NOW */}

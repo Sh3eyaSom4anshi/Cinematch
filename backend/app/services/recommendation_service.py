@@ -54,31 +54,27 @@ class RecommendationService:
         user_id: Optional[int],
         mood: Optional[str] = None,
         context: Optional[str] = None,
+        genre: Optional[str] = None,
         top_n: int = 12,
         exclude_liked: bool = True
     ) -> List[Dict[str, Any]]:
-        """Generate personalized recommendations using MySQL interaction history."""
+        """Generate personalized recommendations using database interaction history & preferences."""
         engine = get_engine()
         interactions = RecommendationService.get_user_interactions_payload(user_id)
+        fav_genres: List[str] = []
 
         # Incorporate user preferences if available
         if user_id:
             pref = UserPreference.query.filter_by(user_id=user_id).first()
             if pref:
                 fav_genres = pref.get_favorite_genres()
-                # If interactions are few, seed user profile with explicit favorite genres
-                if len(interactions) < 3 and fav_genres:
-                    for g in fav_genres:
-                        interactions.append({
-                            "genres": [g],
-                            "action": "like",
-                            "rating": 9.0,
-                        })
 
         return engine.get_personalized_recommendations(
             user_interactions=interactions,
             mood=mood,
             context=context,
+            favorite_genres=fav_genres,
+            genre=genre,
             top_n=top_n,
             exclude_liked=exclude_liked
         )
@@ -154,24 +150,17 @@ class RecommendationService:
         taste_movies = []
         if top_genres:
             g_lead = top_genres[0]
-            g_mask = df["genres"].apply(lambda gl: isinstance(gl, list) and g_lead in gl)
+            g_mask = [g_lead in gs for gs in engine._genre_sets]
             taste_df = df[g_mask].sort_values(by=["imdb_rating", "imdb_votes"], ascending=[False, False])
-            taste_movies = [
-                engine._format_movie_dict(r.to_dict())
-                for _, r in taste_df.head(16).iterrows()
-            ]
+            taste_movies = [dict(engine._formatted_records[idx]) for idx in taste_df.index[:16]]
 
         # 4. Trending in Favorite Genres
         trending_in_genres = []
         if top_genres:
-            multi_genre_mask = df["genres"].apply(
-                lambda gl: isinstance(gl, list) and any(tg in gl for tg in top_genres)
-            )
+            tg_set = set(top_genres)
+            multi_genre_mask = [bool(gs & tg_set) for gs in engine._genre_sets]
             trend_df = df[multi_genre_mask].sort_values(by=["tmdb_popularity", "imdb_votes"], ascending=[False, False])
-            trending_in_genres = [
-                engine._format_movie_dict(r.to_dict())
-                for _, r in trend_df.head(16).iterrows()
-            ]
+            trending_in_genres = [dict(engine._formatted_records[idx]) for idx in trend_df.index[:16]]
 
         # 5. Continue Exploring: High-rated International & Hidden Gems
         gems_df = df[
@@ -179,10 +168,7 @@ class RecommendationService:
             (df["imdb_votes"] >= 2000) &
             (df["imdb_votes"] <= 60000)
         ].sort_values(by="imdb_rating", ascending=False)
-        continue_exploring = [
-            engine._format_movie_dict(r.to_dict())
-            for _, r in gems_df.head(16).iterrows()
-        ]
+        continue_exploring = [dict(engine._formatted_records[idx]) for idx in gems_df.index[:16]]
 
         return {
             "top_genres": [{"genre": g, "score": round(s, 2)} for g, s in sorted_genres[:5]],

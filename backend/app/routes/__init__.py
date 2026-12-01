@@ -5,6 +5,7 @@ from app.routes.interactions import interactions_bp
 from app.routes.ratings import ratings_bp
 from app.routes.watchlist import watchlist_bp
 from app.routes.profile import profile_bp
+from app.routes.contact import contact_bp
 
 __all__ = [
     "auth_bp",
@@ -14,4 +15,5 @@ __all__ = [
     "ratings_bp",
     "watchlist_bp",
     "profile_bp",
+    "contact_bp",
 ]

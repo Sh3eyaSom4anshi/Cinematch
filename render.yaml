@@ -1,10 +1,10 @@
 # =============================================================================
-# CineMatch - Render Deployment Blueprint
+# CineMatch - Unified Single-URL Render Deployment Blueprint
 # =============================================================================
 
 services:
   # ---------------------------------------------------------------------------
-  # 1. Backend Web Service (Flask + ML Recommendation Engine)
+  # Unified Web Service (React 19 Frontend + Flask API + ML Engine)
   # ---------------------------------------------------------------------------
   - type: web
     name: cinematch-backend
@@ -28,23 +28,19 @@ services:
         value: "1440"
       - key: CORS_ORIGINS
         value: "*"
-
-  # ---------------------------------------------------------------------------
-  # 2. Frontend Static Site (React 19 + Vite)
-  # ---------------------------------------------------------------------------
-  - type: web
-    name: cinematch-frontend
-    runtime: static
-    branch: main
-    buildCommand: "cd frontend && npm install && npm run build"
-    staticPublishPath: frontend/dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: VITE_API_BASE_URL
-        fromService:
-          type: web
-          name: cinematch-backend
-          envVarKey: RENDER_EXTERNAL_URL
+      # Persistent Production Database (PostgreSQL or MySQL URL)
+      - key: DATABASE_URL
+        sync: false
+      # Contact Us Email Delivery (Configure Resend API OR SMTP credentials in Render Dashboard)
+      - key: RESEND_API_KEY
+        sync: false
+      - key: CONTACT_FROM_EMAIL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false

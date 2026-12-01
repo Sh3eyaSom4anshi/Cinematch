@@ -207,13 +207,18 @@ export const HomePage = () => {
                   </div>
                 </div>
 
-                {genresMap[activeGenreTab] && (
-                  <MovieRow
-                    title={`${activeGenreTab.charAt(0).toUpperCase() + activeGenreTab.slice(1)} Highlights`}
-                    subtitle={`Top rated and popular ${activeGenreTab} films`}
-                    movies={genresMap[activeGenreTab]}
-                  />
-                )}
+                {(() => {
+                  const effectiveTab = genresMap[activeGenreTab] ? activeGenreTab : genreKeys[0];
+                  const tabMovies = genresMap[effectiveTab];
+                  if (!tabMovies || tabMovies.length === 0) return null;
+                  return (
+                    <MovieRow
+                      title={`${effectiveTab.charAt(0).toUpperCase() + effectiveTab.slice(1)} Highlights`}
+                      subtitle={`Top rated and popular ${effectiveTab} films`}
+                      movies={tabMovies}
+                    />
+                  );
+                })()}
               </div>
             )}
 

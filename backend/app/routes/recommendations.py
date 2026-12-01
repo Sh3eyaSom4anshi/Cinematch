@@ -13,18 +13,21 @@ def get_recommendations():
 
     mood = request.args.get("mood")
     context = request.args.get("context")
+    genre = request.args.get("genre")
     limit = max(1, min(50, int(request.args.get("limit", 16))))
 
     results = RecommendationService.get_recommendations_for_user(
         user_id=uid,
         mood=mood,
         context=context,
+        genre=genre,
         top_n=limit
     )
     return jsonify({
         "personalized": uid is not None,
         "mood": mood,
         "context": context,
+        "genre": genre,
         "total_results": len(results),
         "results": results,
     }), 200

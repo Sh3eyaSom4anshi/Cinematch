@@ -1,59 +1,107 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Sparkles, SlidersHorizontal, Info, Check, Filter, Search } from 'lucide-react';
+import { Sparkles, Info, Filter, AlertCircle, RotateCcw } from 'lucide-react';
 import { recommendationsApi } from '../api/recommendations';
 import { moviesApi } from '../api/movies';
 import { useAuth } from '../context/AuthContext';
 import { MovieCard } from '../components/MovieCard';
 import { MovieCardSkeleton } from '../components/Skeleton';
-import { DiscreteMathCard } from '../components/DiscreteMathCard';
 
 export const RecommendationsPage = () => {
   const [searchParams] = useSearchParams();
   const searchQuery = searchParams.get('q') || '';
   const { isAuthenticated, user } = useAuth();
   const [recommendations, setRecommendations] = useState([]);
+  const [genreFilteredRecs, setGenreFilteredRecs] = useState(null);
   const [genresList, setGenresList] = useState([]);
   const [selectedGenre, setSelectedGenre] = useState('');
-  const [mathSummary, setMathSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [filterLoading, setFilterLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-  const fetchRecommendations = async () => {
+  const fetchRecommendations = useCallback(async () => {
     setLoading(true);
+    setError(null);
+    setGenreFilteredRecs(null);
     try {
-      if (searchQuery.trim()) {
-        const [searchRes, genresRes, mathRes] = await Promise.all([
-          moviesApi.searchMovies({ q: searchQuery.trim(), limit: 30 }),
-          moviesApi.getGenres(),
-          recommendationsApi.getDiscreteMath(),
-        ]);
-        setRecommendations(searchRes.results || []);
-        setGenresList(genresRes.genres || []);
-        setMathSummary(mathRes);
+      const mainPromise = searchQuery.trim()
+        ? moviesApi.searchMovies({ q: searchQuery.trim(), limit: 30 })
+        : recommendationsApi.getPersonalized({ limit: 24 });
+
+      const [mainSettled, genresSettled] = await Promise.allSettled([
+        mainPromise,
+        moviesApi.getGenres(),
+      ]);
+
+      if (genresSettled.status === 'fulfilled' && Array.isArray(genresSettled.value?.genres)) {
+        setGenresList(genresSettled.value.genres);
+      }
+
+      if (mainSettled.status === 'fulfilled') {
+        const items = mainSettled.value?.results || [];
+        setRecommendations(items);
+        // Derive fallback genre pills if /api/movies/genres failed
+        if (genresSettled.status !== 'fulfilled' && items.length > 0) {
+          const derived = Array.from(
+            new Set(items.flatMap((m) => (Array.isArray(m.genres) ? m.genres : [])))
+          ).sort();
+          setGenresList(derived);
+        }
       } else {
-        const [recsRes, genresRes, mathRes] = await Promise.all([
-          recommendationsApi.getPersonalized({ limit: 24 }),
-          moviesApi.getGenres(),
-          recommendationsApi.getDiscreteMath(),
-        ]);
-        setRecommendations(recsRes.results || []);
-        setGenresList(genresRes.genres || []);
-        setMathSummary(mathRes);
+        throw mainSettled.reason || new Error('Failed to load recommendations');
       }
     } catch (err) {
       console.error('Error fetching recommendations/search:', err);
+      setError('Unable to load recommendations right now. Please try again.');
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchRecommendations();
   }, [isAuthenticated, searchQuery]);
 
-  const filteredRecs = selectedGenre
-    ? recommendations.filter((m) =>
-        Array.isArray(m.genres) && m.genres.some((g) => g.toLowerCase() === selectedGenre.toLowerCase())
+  useEffect(() => {
+    setSelectedGenre('');
+    fetchRecommendations();
+  }, [fetchRecommendations]);
+
+  const handleSelectGenre = async (genreName) => {
+    const nextGenre = genreName === selectedGenre ? '' : genreName;
+    setSelectedGenre(nextGenre);
+
+    if (!nextGenre) {
+      setGenreFilteredRecs(null);
+      setFilterLoading(false);
+      return;
+    }
+
+    // Check if current loaded recommendations already have plenty of matches
+    const localMatches = recommendations.filter(
+      (m) => Array.isArray(m.genres) && m.genres.some((g) => g.toLowerCase() === nextGenre.toLowerCase())
+    );
+
+    if (localMatches.length >= 6 && !searchQuery.trim()) {
+      setGenreFilteredRecs(localMatches);
+      return;
+    }
+
+    // Fetch genre-specific recommendations or search matches from backend so no valid genre shows empty
+    setFilterLoading(true);
+    try {
+      const res = searchQuery.trim()
+        ? await moviesApi.searchMovies({ q: searchQuery.trim(), genre: nextGenre, limit: 30 })
+        : await recommendationsApi.getPersonalized({ limit: 24, genre: nextGenre });
+      setGenreFilteredRecs(res?.results || localMatches);
+    } catch (err) {
+      console.warn('Genre filter API fallback to local subset:', err);
+      setGenreFilteredRecs(localMatches);
+    } finally {
+      setFilterLoading(false);
+    }
+  };
+
+  const displayedRecs = selectedGenre
+    ? genreFilteredRecs ??
+      recommendations.filter(
+        (m) => Array.isArray(m.genres) && m.genres.some((g) => g.toLowerCase() === selectedGenre.toLowerCase())
       )
     : recommendations;
 
@@ -69,7 +117,7 @@ export const RecommendationsPage = () => {
         </div>
         <h1 style={styles.title}>
           {searchQuery
-            ? `Search Results for "${searchQuery}" (${filteredRecs.length} movies)`
+            ? `Search Results for "${searchQuery}" (${displayedRecs.length} movies)`
             : isAuthenticated
             ? `Curated For You, ${user?.name}`
             : 'Top Recommendations'}
@@ -87,7 +135,7 @@ export const RecommendationsPage = () => {
         </div>
         <div style={styles.genreTagsWrapper}>
           <button
-            onClick={() => setSelectedGenre('')}
+            onClick={() => handleSelectGenre('')}
             style={{
               ...styles.filterTag,
               backgroundColor: selectedGenre === '' ? 'var(--accent-crimson)' : 'rgba(255, 255, 255, 0.06)',
@@ -99,7 +147,7 @@ export const RecommendationsPage = () => {
           {genresList.map((g) => (
             <button
               key={g}
-              onClick={() => setSelectedGenre(g === selectedGenre ? '' : g)}
+              onClick={() => handleSelectGenre(g)}
               style={{
                 ...styles.filterTag,
                 backgroundColor: selectedGenre === g ? 'var(--accent-crimson)' : 'rgba(255, 255, 255, 0.06)',
@@ -113,43 +161,60 @@ export const RecommendationsPage = () => {
       </div>
 
       {/* Recommendations Grid */}
-      {loading ? (
+      {loading || filterLoading ? (
         <div style={styles.grid}>
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <MovieCardSkeleton key={i} />
           ))}
         </div>
-      ) : filteredRecs.length > 0 ? (
+      ) : error ? (
+        <div style={styles.emptyState}>
+          <AlertCircle size={40} color="var(--accent-crimson)" style={{ margin: '0 auto 0.75rem auto' }} />
+          <h3 style={{ color: '#fff', marginBottom: '0.4rem' }}>Unable to Load Recommendations</h3>
+          <p style={{ marginBottom: '1.25rem' }}>{error}</p>
+          <button onClick={fetchRecommendations} className="btn btn-primary" style={{ margin: '0 auto' }}>
+            <RotateCcw size={16} />
+            Retry
+          </button>
+        </div>
+      ) : displayedRecs.length > 0 ? (
         <div style={styles.grid}>
-          {filteredRecs.map((movie) => (
-            <div key={movie.tmdb_id} style={styles.cardWrapper}>
+          {displayedRecs.map((movie, idx) => (
+            <div key={movie.tmdb_id || movie.id || idx} style={styles.cardWrapper}>
               <MovieCard movie={movie} matchScore={movie.final_score} />
               {/* Score Breakdown Pill */}
-              <div style={styles.scorePill}>
-                <div style={styles.scoreRow}>
-                  <span>Total Score:</span>
-                  <strong style={{ color: 'var(--accent-gold)' }}>
-                    {movie.final_score?.toFixed(4)}
-                  </strong>
-                </div>
-                <div style={styles.scoreSub}>
-                  <span>Content: {movie.content_score?.toFixed(2)}</span>
-                  <span>Pref: {movie.preference_score?.toFixed(2)}</span>
-                  <span>Rating: {movie.rating_score?.toFixed(2)}</span>
-                </div>
-                {movie.explanation && (
-                  <div style={styles.explanationText}>
-                    <Info size={12} color="var(--accent-cyan)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    <span>{movie.explanation}</span>
+              {movie.final_score !== undefined && (
+                <div style={styles.scorePill}>
+                  <div style={styles.scoreRow}>
+                    <span>Total Score:</span>
+                    <strong style={{ color: 'var(--accent-gold)' }}>
+                      {movie.final_score?.toFixed(4)}
+                    </strong>
                   </div>
-                )}
-              </div>
+                  <div style={styles.scoreSub}>
+                    <span>Content: {movie.content_score?.toFixed(2)}</span>
+                    <span>Pref: {movie.preference_score?.toFixed(2)}</span>
+                    <span>Rating: {movie.rating_score?.toFixed(2)}</span>
+                  </div>
+                  {movie.explanation && (
+                    <div style={styles.explanationText}>
+                      <Info size={12} color="var(--accent-cyan)" style={{ flexShrink: 0, marginTop: '2px' }} />
+                      <span>{movie.explanation}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </div>
       ) : (
         <div style={styles.emptyState}>
-          <p>No recommendations match the selected filter.</p>
+          <p style={{ marginBottom: '1rem' }}>No recommendations match the selected filter.</p>
+          {selectedGenre && (
+            <button onClick={() => handleSelectGenre('')} className="btn btn-secondary" style={{ margin: '0 auto' }}>
+              Show All Genres
+            </button>
+          )}
         </div>
       )}
     </div>

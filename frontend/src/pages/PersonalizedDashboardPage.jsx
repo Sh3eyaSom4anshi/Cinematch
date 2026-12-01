@@ -13,6 +13,7 @@ export const PersonalizedDashboardPage = () => {
   const navigate = useNavigate();
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   const fetchDashboard = async () => {
@@ -21,11 +22,13 @@ export const PersonalizedDashboardPage = () => {
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const data = await recommendationsApi.getDashboard();
       setDashboardData(data);
     } catch (err) {
       console.error('Error fetching personalized dashboard:', err);
+      setError('Unable to load your personalized dashboard. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -123,6 +126,14 @@ export const PersonalizedDashboardPage = () => {
           <MovieRowSkeleton />
           <MovieRowSkeleton />
           <MovieRowSkeleton />
+        </div>
+      ) : error && !dashboardData ? (
+        <div className="empty-state-box" style={{ marginTop: '2rem' }}>
+          <h3>Unable to Load Dashboard</h3>
+          <p style={{ marginBottom: '1.25rem' }}>{error}</p>
+          <button onClick={fetchDashboard} className="btn btn-primary" style={{ margin: '0 auto' }}>
+            Retry Dashboard
+          </button>
         </div>
       ) : (
         <div style={{ marginTop: '1.5rem' }}>

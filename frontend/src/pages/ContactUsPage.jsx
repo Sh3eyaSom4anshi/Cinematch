@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Mail, Copy, Check, Send, Sparkles, User, MessageSquare, Info, MapPin, GraduationCap } from 'lucide-react';
+import { Mail, Copy, Check, Send, Sparkles, User, MessageSquare, Info, MapPin, GraduationCap, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
+import { contactApi } from '../api/contact';
 
 export const ContactUsPage = () => {
   const { showToast } = useToast();
@@ -15,6 +16,7 @@ export const ContactUsPage = () => {
     message: '',
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState(null); // { type: 'success' | 'error', text: string }
 
   // 4 Team Members as requested
   const teamMembers = [
@@ -76,31 +78,75 @@ export const ContactUsPage = () => {
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (submitStatus) setSubmitStatus(null);
   };
 
-  const handleFormSubmit = (e) => {
+  const handleFormSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.email.trim() || !formData.subject.trim() || !formData.message.trim()) {
-      showToast('Please fill out all required fields.', 'error');
+    if (isSubmitting) return;
+
+    const name = formData.name.trim();
+    const email = formData.email.trim();
+    const subject = formData.subject.trim();
+    const message = formData.message.trim();
+
+    if (!name || !email || !subject || !message) {
+      const msg = 'Please fill out all required fields.';
+      setSubmitStatus({ type: 'error', text: msg });
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (name.length < 2) {
+      const msg = 'Please enter your full name (at least 2 characters).';
+      setSubmitStatus({ type: 'error', text: msg });
+      showToast(msg, 'error');
+      return;
+    }
+
+    const emailRegex = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+    if (!emailRegex.test(email)) {
+      const msg = 'Please enter a valid email address.';
+      setSubmitStatus({ type: 'error', text: msg });
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (subject.length < 3) {
+      const msg = 'Subject must be at least 3 characters long.';
+      setSubmitStatus({ type: 'error', text: msg });
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (message.length < 10) {
+      const msg = 'Message must be at least 10 characters long.';
+      setSubmitStatus({ type: 'error', text: msg });
+      showToast(msg, 'error');
       return;
     }
 
     setIsSubmitting(true);
+    setSubmitStatus(null);
 
-    // Collect all recipient team emails
-    const recipients = teamMembers.map((m) => m.email).join(',');
-    const emailSubject = encodeURIComponent(`[CineMatch Contact] ${formData.subject.trim()}`);
-    const emailBody = encodeURIComponent(
-      `Hello CineMatch Team,\n\nName: ${formData.name.trim()}\nEmail: ${formData.email.trim()}\n\nMessage:\n${formData.message.trim()}\n\n---\nSent via CineMatch Contact Portal`
-    );
-
-    showToast('Opening default email client with your prefilled message...', 'info');
-
-    setTimeout(() => {
-      window.location.href = `mailto:${recipients}?subject=${emailSubject}&body=${emailBody}`;
-      setIsSubmitting(false);
+    try {
+      const res = await contactApi.sendMessage({ name, email, subject, message });
+      const successMsg =
+        res?.message ||
+        'Your message has been delivered to all four CineMatch developers!';
+      setSubmitStatus({ type: 'success', text: successMsg });
+      showToast(successMsg, 'success');
       setFormData({ name: '', email: '', subject: '', message: '' });
-    }, 600);
+    } catch (err) {
+      const errMsg =
+        err?.response?.data?.error ||
+        err?.message ||
+        'Failed to deliver your message. Please try again or email our team directly.';
+      setSubmitStatus({ type: 'error', text: errMsg });
+      showToast(errMsg, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -228,7 +274,39 @@ export const ContactUsPage = () => {
             </div>
           </div>
 
-          <form onSubmit={handleFormSubmit} style={styles.form}>
+          {submitStatus && (
+            <div
+              role="status"
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.65rem',
+                padding: '0.85rem 1rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+                fontSize: '0.85rem',
+                lineHeight: 1.45,
+                backgroundColor:
+                  submitStatus.type === 'success'
+                    ? 'rgba(46, 213, 115, 0.1)'
+                    : 'rgba(229, 9, 20, 0.1)',
+                border:
+                  submitStatus.type === 'success'
+                    ? '1px solid rgba(46, 213, 115, 0.35)'
+                    : '1px solid rgba(229, 9, 20, 0.35)',
+                color: submitStatus.type === 'success' ? '#2ed573' : '#ff6b7a',
+              }}
+            >
+              {submitStatus.type === 'success' ? (
+                <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+              ) : (
+                <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+              )}
+              <span>{submitStatus.text}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleFormSubmit} style={styles.form} noValidate>
             <div style={styles.inputGroup}>
               <label htmlFor="name" style={styles.label}>
                 Full Name <span style={styles.requiredStar}>*</span>
@@ -303,10 +381,10 @@ export const ContactUsPage = () => {
               type="submit"
               disabled={isSubmitting}
               className="btn btn-primary"
-              style={styles.submitBtn}
+              style={{ ...styles.submitBtn, opacity: isSubmitting ? 0.7 : 1 }}
             >
               <Send size={16} />
-              <span>{isSubmitting ? 'Preparing Email...' : 'Send Message'}</span>
+              <span>{isSubmitting ? 'Sending Message...' : 'Send Message'}</span>
             </button>
           </form>
 
@@ -314,8 +392,8 @@ export const ContactUsPage = () => {
           <div style={styles.noticeBox}>
             <Info size={15} color="var(--accent-cyan)" style={{ flexShrink: 0, marginTop: 2 }} />
             <p style={styles.noticeText}>
-              Submissions use your device's native email client with all fields prefilled to ensure
-              verified, spam-free routing directly to the four project engineers.
+              Messages submitted here are delivered directly via our backend mail service to all four
+              CineMatch engineers, with your email address set as the Reply-To header.
             </p>
           </div>
         </motion.div>

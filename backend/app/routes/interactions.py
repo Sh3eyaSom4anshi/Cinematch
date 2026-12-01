@@ -14,7 +14,7 @@ ALLOWED_ACTIONS = {"like", "dislike", "skip", "watched"}
 
 
 def get_or_create_movie(tmdb_id: int):
-    """Ensure movie exists in the relational database."""
+    """Ensure movie exists in the relational database using valid Movie model fields."""
     movie = Movie.query.filter_by(tmdb_id=tmdb_id).first()
     if movie:
         return movie
@@ -25,24 +25,39 @@ def get_or_create_movie(tmdb_id: int):
     if not m_dict:
         return None
 
+    # Check if already present by imdb_id or movielens_id to respect unique constraints
+    imdb_id = m_dict.get("imdb_id")
+    movielens_id = m_dict.get("movielens_id")
+    if imdb_id:
+        existing = Movie.query.filter_by(imdb_id=imdb_id).first()
+        if existing:
+            return existing
+    if movielens_id is not None:
+        existing = Movie.query.filter_by(movielens_id=movielens_id).first()
+        if existing:
+            return existing
+
     movie = Movie(
-        tmdb_id=m_dict["tmdb_id"],
+        imdb_id=imdb_id,
+        movielens_id=movielens_id,
+        tmdb_id=m_dict.get("tmdb_id") or tmdb_id,
         title=m_dict["title"],
         original_title=m_dict.get("original_title"),
-        overview=m_dict.get("overview", ""),
-        genres=json.dumps(m_dict.get("genres", [])),
-        original_language=m_dict.get("original_language"),
-        original_language_name=m_dict.get("original_language_name"),
+        release_year=m_dict.get("release_year"),
         release_date=m_dict.get("release_date"),
-        vote_average=m_dict.get("vote_average", 0.0),
-        vote_count=m_dict.get("vote_count", 0),
-        popularity=m_dict.get("popularity", 0.0),
+        runtime=m_dict.get("runtime"),
+        genres=json.dumps(m_dict.get("genres", [])),
+        imdb_rating=m_dict.get("imdb_rating"),
+        imdb_votes=m_dict.get("imdb_votes", 0),
+        tmdb_popularity=m_dict.get("popularity", 0.0),
+        overview=m_dict.get("overview", ""),
         poster_path=m_dict.get("poster_path"),
         poster_url=m_dict.get("poster_url"),
-        cast=json.dumps(m_dict.get("cast", [])),
+        backdrop_url=m_dict.get("backdrop_url"),
         director=m_dict.get("director"),
+        cast=json.dumps(m_dict.get("cast", [])),
         keywords=json.dumps(m_dict.get("keywords", [])),
-        runtime=m_dict.get("runtime"),
+        trailer_url=m_dict.get("trailer_url"),
     )
     db.session.add(movie)
     db.session.commit()

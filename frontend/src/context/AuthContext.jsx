@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authApi } from '../api/auth';
+import { moviesApi } from '../api/movies';
 import { useToast } from './ToastContext';
 
 const AuthContext = createContext(null);
@@ -43,6 +44,7 @@ export const AuthProvider = ({ children }) => {
       setUser(res.user);
       localStorage.setItem('token', res.access_token);
       localStorage.setItem('user', JSON.stringify(res.user));
+      moviesApi.clearCache();
       showToast(`Welcome back, ${res.user.name}!`, 'success');
       return { success: true };
     } catch (err) {
@@ -59,6 +61,7 @@ export const AuthProvider = ({ children }) => {
       setUser(res.user);
       localStorage.setItem('token', res.access_token);
       localStorage.setItem('user', JSON.stringify(res.user));
+      moviesApi.clearCache();
       showToast(`Account created! Welcome, ${res.user.name}!`, 'success');
       return { success: true };
     } catch (err) {
@@ -71,6 +74,7 @@ export const AuthProvider = ({ children }) => {
   const logout = (notify = true) => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    moviesApi.clearCache();
     setUser(null);
     setToken(null);
     if (notify) {

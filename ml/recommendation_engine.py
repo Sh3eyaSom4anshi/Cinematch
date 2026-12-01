@@ -53,14 +53,18 @@ MOOD_GENRES = {
     "relaxed": ["Comedy", "Family", "Music", "Animation"],
     "adventurous": ["Adventure", "Action", "Sci-Fi", "Fantasy", "Science Fiction"],
     "thought-provoking": ["Science Fiction", "Sci-Fi", "Drama", "Mystery"],
+    "spooky": ["Horror", "Mystery", "Thriller"],
+    "inspired": ["Drama", "Biography", "History", "Sport", "Documentary"],
 }
 
 # Context-to-genre mappings
 CONTEXT_GENRES = {
     "solo": ["Drama", "Mystery", "Thriller"],
     "solo watching": ["Drama", "Mystery", "Thriller"],
+    "date-night": ["Romance", "Comedy", "Drama"],
     "family": ["Family", "Animation", "Comedy", "Children"],
     "family time": ["Family", "Animation", "Comedy", "Children"],
+    "friends": ["Comedy", "Action", "Adventure", "Horror"],
     "weekend": ["Adventure", "Comedy", "Action"],
     "weekend movie night": ["Adventure", "Comedy", "Action"],
     "late-night": ["Mystery", "Thriller", "Horror", "Drama"],
@@ -153,6 +157,22 @@ class RecommendationEngine:
         self.ml_id_to_idx: Dict[int, int] = {}
         self.tmdb_id_to_idx: Dict[int, int] = {}
         self.title_to_indices: Dict[str, List[int]] = {}
+
+        # Precomputed fast-access structures (populated in load_artifacts)
+        self._formatted_records: List[Dict[str, Any]] = []
+        self._genre_sets: List[Set[str]] = []
+        self._genre_lower_sets: List[Set[str]] = []
+        self._all_genres: List[str] = []
+        self._runtimes: np.ndarray = np.array([])
+        self._ratings_norm: np.ndarray = np.array([])
+        self._pop_boost: np.ndarray = np.array([])
+        self._title_lower: Optional[pd.Series] = None
+        self._overview_lower: Optional[pd.Series] = None
+        self._director_lower: Optional[pd.Series] = None
+        self._cast_lower: Optional[pd.Series] = None
+        self._cf_valid_cf_indices: np.ndarray = np.array([], dtype=int)
+        self._cf_valid_df_indices: np.ndarray = np.array([], dtype=int)
+        self._rec_cache: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
 
         self.artifacts_dir = artifacts_dir
         self.is_loaded = False
@@ -285,26 +305,60 @@ class RecommendationEngine:
                     (data_vals, (row_idx, col_idx)),
                     shape=(len(movie_ids), len(user_ids))
                 )
+                # Precompute fast index mapping from CF matrix rows to movies_df rows
+                valid_cf = []
+                valid_df = []
+                for cf_idx, m_id in self.cf_idx_to_movie_id.items():
+                    if m_id in self.ml_id_to_idx:
+                        valid_cf.append(cf_idx)
+                        valid_df.append(self.ml_id_to_idx[m_id])
+                self._cf_valid_cf_indices = np.array(valid_cf, dtype=int)
+                self._cf_valid_df_indices = np.array(valid_df, dtype=int)
                 logger.info(f"Collaborative Filtering matrix initialized: {self.cf_item_user_matrix.shape}")
             except Exception as e:
                 logger.warning(f"Could not initialize Collaborative Filtering matrix: {e}")
+
+        # 4. Precompute vectorized structures and formatted records for O(1) lookup & low latency
+        raw_records = self.movies_df.to_dict("records")
+        self._formatted_records = [self._format_movie_dict(r) for r in raw_records]
+        self._genre_sets = [set(rec["genres"]) for rec in self._formatted_records]
+        self._genre_lower_sets = [{g.casefold() for g in rec["genres"]} for rec in self._formatted_records]
+        self._all_genres = sorted({
+            g for gs in self._genre_sets for g in gs
+            if g and g != "(no genres listed)"
+        })
+        self._runtimes = pd.to_numeric(self.movies_df["runtime"], errors="coerce").to_numpy(dtype=float)
+        ratings_raw = pd.to_numeric(self.movies_df["imdb_rating"], errors="coerce").fillna(5.0).to_numpy(dtype=float)
+        self._ratings_norm = np.clip(ratings_raw, 0, 10) / 10.0
+        pop_raw = pd.to_numeric(self.movies_df["imdb_votes"], errors="coerce").fillna(0).to_numpy(dtype=float)
+        self._pop_boost = np.clip(np.log1p(pop_raw) / 15.0, 0, 1)
+
+        # Precompute lowercase text series for fast vectorized search
+        self._title_lower = self.movies_df["title"].fillna("").astype(str).str.casefold()
+        self._overview_lower = self.movies_df["overview"].fillna("").astype(str).str.casefold()
+        self._director_lower = self.movies_df["director"].fillna("").astype(str).str.casefold()
+        self._cast_lower = pd.Series(
+            [" | ".join(str(c).casefold() for c in rec["cast"]) for rec in self._formatted_records],
+            index=self.movies_df.index
+        )
+        self._rec_cache.clear()
 
         self.is_loaded = True
         logger.info(f"CineMatch Engine fully initialized with {len(self.movies_df)} movies!")
         return True
 
     def resolve_movie_index(self, identifier: Any) -> Optional[int]:
-        """Resolve identifier (internal id, tmdb_id, imdb_id, movielens_id, or title) to row index."""
+        """Resolve identifier (tmdb_id, internal id, imdb_id, movielens_id, or title) to row index."""
         if not self.is_loaded:
             self.load_artifacts()
 
         if isinstance(identifier, int) or (isinstance(identifier, str) and str(identifier).isdigit()):
             id_val = int(identifier)
-            # Try internal id, tmdb_id, movielens_id
-            if id_val in self.id_to_idx:
-                return self.id_to_idx[id_val]
+            # Prioritize tmdb_id first since frontend & REST routes identify movies by tmdb_id
             if id_val in self.tmdb_id_to_idx:
                 return self.tmdb_id_to_idx[id_val]
+            if id_val in self.id_to_idx:
+                return self.id_to_idx[id_val]
             if id_val in self.ml_id_to_idx:
                 return self.ml_id_to_idx[id_val]
 
@@ -323,7 +377,13 @@ class RecommendationEngine:
         idx = self.resolve_movie_index(movie_id)
         if idx is None:
             return None
-        return self._format_movie_dict(self.movies_df.iloc[idx].to_dict())
+        return dict(self._formatted_records[idx])
+
+    def get_all_genres(self) -> List[str]:
+        """Return precomputed sorted list of unique genres."""
+        if not self.is_loaded:
+            self.load_artifacts()
+        return list(self._all_genres)
 
     def search_movies(
         self,
@@ -350,23 +410,23 @@ class RecommendationEngine:
 
         if query and query.strip():
             q = query.strip().casefold()
-            title_match = df["title"].astype(str).str.casefold().str.contains(q, regex=False)
-            overview_match = df["overview"].astype(str).str.casefold().str.contains(q, regex=False)
-            director_match = df["director"].astype(str).str.casefold().str.contains(q, regex=False)
-            cast_match = df["cast"].apply(lambda clist: any(q in str(c).casefold() for c in (clist if isinstance(clist, list) else [])))
+            title_match = self._title_lower.str.contains(q, regex=False)
+            overview_match = self._overview_lower.str.contains(q, regex=False)
+            director_match = self._director_lower.str.contains(q, regex=False)
+            cast_match = self._cast_lower.str.contains(q, regex=False)
             mask = mask & (title_match | overview_match | director_match | cast_match)
 
         if genre and genre.strip():
             g = genre.strip().casefold()
-            mask = mask & df["genres"].apply(lambda glist: any(g == str(x).casefold() for x in (glist if isinstance(glist, list) else [])))
+            mask = mask & pd.Series([g in gs for gs in self._genre_lower_sets], index=df.index)
 
         if director and director.strip():
             d = director.strip().casefold()
-            mask = mask & df["director"].astype(str).str.casefold().str.contains(d, regex=False)
+            mask = mask & self._director_lower.str.contains(d, regex=False)
 
         if actor and actor.strip():
             a = actor.strip().casefold()
-            mask = mask & df["cast"].apply(lambda clist: any(a in str(c).casefold() for c in (clist if isinstance(clist, list) else [])))
+            mask = mask & self._cast_lower.str.contains(a, regex=False)
 
         if year:
             try:
@@ -375,7 +435,7 @@ class RecommendationEngine:
             except Exception:
                 pass
 
-        filtered = df[mask].copy()
+        filtered = df[mask]
 
         # Sorting
         if sort_by == "popularity.desc":
@@ -391,9 +451,9 @@ class RecommendationEngine:
         total_pages = max(1, (total_results + limit - 1) // limit)
         start_idx = (page - 1) * limit
         end_idx = start_idx + limit
-        paged = filtered.iloc[start_idx:end_idx]
+        paged_positions = filtered.index[start_idx:end_idx]
 
-        results = [self._format_movie_dict(r.to_dict()) for _, r in paged.iterrows()]
+        results = [dict(self._formatted_records[i]) for i in paged_positions]
         return {
             "total_results": total_results,
             "page": page,
@@ -409,7 +469,7 @@ class RecommendationEngine:
     ) -> List[Dict[str, Any]]:
         """
         Hybrid content + collaborative similarity recommendation for a target movie.
-        Excludes the target movie itself.
+        Excludes the target movie itself (including any duplicate catalogue entries).
         """
         if not self.is_loaded:
             self.load_artifacts()
@@ -418,8 +478,10 @@ class RecommendationEngine:
         if target_idx is None:
             return []
 
-        source_movie = self.movies_df.iloc[target_idx]
-        source_genres = set(source_movie.get("genres", []))
+        source_movie = self._formatted_records[target_idx]
+        source_genres = self._genre_sets[target_idx]
+        source_tmdb_id = source_movie.get("tmdb_id")
+        source_title = source_movie.get("title", "").strip().casefold()
         ml_id = source_movie.get("movielens_id")
 
         # 1. Content-based similarity via sparse TF-IDF dot product
@@ -427,19 +489,15 @@ class RecommendationEngine:
         content_sims = (target_vec * self.tfidf_matrix.T).toarray().flatten()
 
         # 2. Collaborative filtering item-item correlation if in MovieLens
-        collab_sims = np.zeros(len(self.movies_df))
+        collab_sims = np.zeros(len(self._formatted_records))
         has_collab = False
-        if self.cf_item_user_matrix is not None and pd.notna(ml_id) and int(ml_id) in self.cf_movie_id_to_idx:
+        if self.cf_item_user_matrix is not None and ml_id is not None and int(ml_id) in self.cf_movie_id_to_idx:
             cf_row_idx = self.cf_movie_id_to_idx[int(ml_id)]
             cf_target_vec = self.cf_item_user_matrix[cf_row_idx]
             cf_scores = cosine_similarity(cf_target_vec, self.cf_item_user_matrix).flatten()
 
-            # Map cf_scores back to movies_df indices
-            for cf_idx, score in enumerate(cf_scores):
-                m_id = self.cf_idx_to_movie_id.get(cf_idx)
-                if m_id in self.ml_id_to_idx:
-                    row_idx = self.ml_id_to_idx[m_id]
-                    collab_sims[row_idx] = max(0.0, float(score))
+            if len(self._cf_valid_cf_indices) > 0:
+                collab_sims[self._cf_valid_df_indices] = np.maximum(0.0, cf_scores[self._cf_valid_cf_indices])
             has_collab = True
 
         # Combine content and collaborative similarity
@@ -448,18 +506,30 @@ class RecommendationEngine:
         else:
             combined_scores = content_sims
 
-        ranked_indices = [i for i in np.argsort(combined_scores)[::-1] if i != target_idx][:top_n]
-
+        # Select top candidates efficiently using argsort on descending scores
+        top_pool = np.argsort(combined_scores)[::-1]
         results = []
-        for i in ranked_indices:
-            candidate = self.movies_df.iloc[i].to_dict()
-            formatted = self._format_movie_dict(candidate)
+        seen_tmdb_ids = set()
+        if source_tmdb_id is not None:
+            seen_tmdb_ids.add(source_tmdb_id)
+
+        for i in top_pool:
+            if i == target_idx:
+                continue
+            formatted = dict(self._formatted_records[i])
+            cand_tmdb = formatted.get("tmdb_id")
+            cand_title = formatted.get("title", "").strip().casefold()
+            if (cand_tmdb is not None and cand_tmdb in seen_tmdb_ids) or (source_title and cand_title == source_title):
+                continue
+            if cand_tmdb is not None:
+                seen_tmdb_ids.add(cand_tmdb)
+
             formatted["similarity_score"] = round(float(combined_scores[i]), 4)
             formatted["content_score"] = round(float(content_sims[i]), 4)
             formatted["collaborative_score"] = round(float(collab_sims[i]), 4)
 
             if include_explanation:
-                cand_genres = set(candidate.get("genres", []))
+                cand_genres = self._genre_sets[i]
                 jaccard = jaccard_similarity(source_genres, cand_genres)
                 shared_genres = list(source_genres & cand_genres)
 
@@ -473,6 +543,8 @@ class RecommendationEngine:
                     "shared_genres": shared_genres,
                 }
             results.append(formatted)
+            if len(results) >= top_n:
+                break
 
         return results
 
@@ -489,15 +561,17 @@ class RecommendationEngine:
         for inter in user_interactions:
             action = str(inter.get("action", "")).strip().lower()
             movie_id = inter.get("movie_id") or inter.get("tmdb_id") or inter.get("id")
-            idx = self.resolve_movie_index(movie_id)
+            idx = self.resolve_movie_index(movie_id) if movie_id is not None else None
             if idx is None and inter.get("title"):
                 idx = self.resolve_movie_index(inter["title"])
 
-            if idx is None:
+            if idx is not None:
+                genres = self._formatted_records[idx]["genres"]
+            elif isinstance(inter.get("genres"), list):
+                genres = inter["genres"]
+            else:
                 continue
 
-            movie = self.movies_df.iloc[idx]
-            genres = movie.get("genres", [])
             if not genres:
                 continue
 
@@ -572,6 +646,7 @@ class RecommendationEngine:
         mood: Optional[str] = None,
         context: Optional[str] = None,
         favorite_genres: Optional[List[str]] = None,
+        genre: Optional[str] = None,
         top_n: int = 12,
         exclude_liked: bool = True
     ) -> List[Dict[str, Any]]:
@@ -582,7 +657,20 @@ class RecommendationEngine:
             self.load_artifacts()
 
         user_interactions = user_interactions or []
-        n_movies = len(self.movies_df)
+        genre_filter = genre.strip().casefold() if genre and str(genre).strip() else None
+
+        # Fast path cache for anonymous / cold-start requests
+        if not user_interactions and not favorite_genres:
+            cache_key = (
+                str(mood).strip().lower() if mood else None,
+                str(context).strip().lower() if context else None,
+                genre_filter,
+                top_n,
+            )
+            if cache_key in self._rec_cache:
+                return [dict(item) for item in self._rec_cache[cache_key]]
+
+        n_movies = len(self._formatted_records)
 
         liked_indices: Set[int] = set()
         rated_pairs: List[Tuple[int, float]] = []
@@ -591,7 +679,7 @@ class RecommendationEngine:
             action = str(inter.get("action", "")).strip().lower()
             rating = inter.get("rating")
             movie_id = inter.get("movie_id") or inter.get("tmdb_id") or inter.get("id")
-            idx = self.resolve_movie_index(movie_id)
+            idx = self.resolve_movie_index(movie_id) if movie_id is not None else None
 
             if idx is not None:
                 if action == "like" or (rating is not None and float(rating) >= 3.5):
@@ -609,13 +697,13 @@ class RecommendationEngine:
         else:
             content_scores = np.zeros(n_movies)
 
-        # 2. Collaborative Filtering Score
+        # 2. Collaborative Filtering Score (vectorized index mapping)
         collab_scores = np.zeros(n_movies)
         if self.cf_item_user_matrix is not None and rated_pairs:
             cf_rated = []
             for idx, r_val in rated_pairs:
-                ml_id = self.movies_df.iloc[idx].get("movielens_id")
-                if pd.notna(ml_id) and int(ml_id) in self.cf_movie_id_to_idx:
+                ml_id = self._formatted_records[idx].get("movielens_id")
+                if ml_id is not None and int(ml_id) in self.cf_movie_id_to_idx:
                     cf_rated.append((self.cf_movie_id_to_idx[int(ml_id)], r_val - 3.0))
 
             if cf_rated:
@@ -625,53 +713,58 @@ class RecommendationEngine:
                 cf_sims = cosine_similarity(sub_cf, self.cf_item_user_matrix)
                 weighted_cf = (cf_sims.T * rated_weights).sum(axis=1)
 
-                for cf_idx, score in enumerate(weighted_cf):
-                    m_id = self.cf_idx_to_movie_id.get(cf_idx)
-                    if m_id in self.ml_id_to_idx:
-                        row_idx = self.ml_id_to_idx[m_id]
-                        collab_scores[row_idx] = max(0.0, float(score))
+                if len(self._cf_valid_cf_indices) > 0:
+                    collab_scores[self._cf_valid_df_indices] = np.maximum(0.0, weighted_cf[self._cf_valid_cf_indices])
 
         # Normalize collaborative scores
         c_max = collab_scores.max()
         if c_max > 0:
             collab_scores = collab_scores / c_max
 
-        # 3. User Genre Preference Vector
+        # 3. User Genre Preference Vector (vectorized over precomputed genre sets)
         user_profile = self.build_user_profile(user_interactions)
         if favorite_genres:
             for g in favorite_genres:
                 user_profile[g] = user_profile.get(g, 0.0) + 1.5
 
-        def get_pref_score(genres_list):
-            if not genres_list or not user_profile:
-                return 0.0
-            scores = [user_profile.get(g, 0.0) for g in genres_list]
-            return sum(scores) / len(scores)
-
-        pref_raw = np.array([get_pref_score(self.movies_df.iloc[i].get("genres", [])) for i in range(n_movies)])
-        p_min, p_max = pref_raw.min(), pref_raw.max()
-        if p_max > p_min:
-            pref_normalized = (pref_raw - p_min) / (p_max - p_min)
+        if user_profile:
+            pref_raw = np.array([
+                (sum(user_profile.get(g, 0.0) for g in gs) / len(gs)) if gs else 0.0
+                for gs in self._genre_sets
+            ], dtype=float)
+            p_min, p_max = pref_raw.min(), pref_raw.max()
+            if p_max > p_min:
+                pref_normalized = (pref_raw - p_min) / (p_max - p_min)
+            else:
+                pref_normalized = np.full(n_movies, 0.5)
         else:
             pref_normalized = np.full(n_movies, 0.5)
 
-        # 4. Mood and Context
-        mood_scores = np.array([
-            self.calculate_mood_score(self.movies_df.iloc[i].get("genres", []), mood)
-            for i in range(n_movies)
-        ])
-        context_scores = np.array([
-            self.calculate_context_score(self.movies_df.iloc[i].to_dict(), context, liked_indices)
-            for i in range(n_movies)
-        ])
+        # 4. Mood and Context (vectorized over precomputed sets and runtimes)
+        mood_key = str(mood).strip().lower() if mood and str(mood).strip() else ""
+        mood_target = set(MOOD_GENRES.get(mood_key, []))
+        if mood_target:
+            denom = float(len(mood_target))
+            mood_scores = np.array([len(gs & mood_target) / denom if gs else 0.0 for gs in self._genre_sets], dtype=float)
+        else:
+            mood_scores = np.zeros(n_movies, dtype=float)
 
-        # 5. Normalized Rating Score (IMDb scale 1-10)
-        ratings_raw = pd.to_numeric(self.movies_df["imdb_rating"], errors="coerce").fillna(5.0).values
-        ratings_normalized = np.clip(ratings_raw, 0, 10) / 10.0
+        ctx_key = str(context).strip().lower() if context and str(context).strip() else ""
+        if ctx_key in CONTEXT_GENRES:
+            ctx_target = set(CONTEXT_GENRES[ctx_key])
+            denom_c = float(len(ctx_target)) if ctx_target else 1.0
+            context_scores = np.array([len(gs & ctx_target) / denom_c if gs else 0.0 for gs in self._genre_sets], dtype=float)
+        elif "quick watch" in ctx_key or ctx_key == "quick":
+            context_scores = np.where((~np.isnan(self._runtimes)) & (self._runtimes <= 100.0), 1.0, 0.0)
+        elif "rewatch" in ctx_key and liked_indices:
+            context_scores = np.zeros(n_movies, dtype=float)
+            context_scores[list(liked_indices)] = 1.0
+        else:
+            context_scores = np.zeros(n_movies, dtype=float)
 
-        # Popularity dampening for balanced discovery
-        pop_raw = pd.to_numeric(self.movies_df["imdb_votes"], errors="coerce").fillna(0).values
-        pop_boost = np.clip(np.log1p(pop_raw) / 15.0, 0, 1)
+        # 5. Normalized Rating & Popularity Scores (precomputed arrays)
+        ratings_normalized = self._ratings_norm
+        pop_boost = self._pop_boost
 
         # 6. Combined Hybrid Final Score
         w = self.weights
@@ -685,20 +778,29 @@ class RecommendationEngine:
             + 0.05 * pop_boost
         )
 
-        all_indices = list(range(n_movies))
-        if exclude_liked and context != "rewatch":
-            candidates = [i for i in all_indices if i not in liked_indices]
-        else:
-            candidates = all_indices
+        # Filter exclusions & optional genre filter using boolean mask
+        eligible_mask = np.ones(n_movies, dtype=bool)
+        if exclude_liked and context != "rewatch" and liked_indices:
+            eligible_mask[list(liked_indices)] = False
+        if genre_filter:
+            genre_mask = np.array([genre_filter in gs for gs in self._genre_lower_sets], dtype=bool)
+            eligible_mask &= genre_mask
 
-        ranked = sorted(candidates, key=lambda i: final_scores[i], reverse=True)[:top_n]
+        candidate_indices = np.where(eligible_mask)[0]
+        if len(candidate_indices) == 0:
+            return []
+
+        candidate_scores = final_scores[candidate_indices]
+        k = min(top_n, len(candidate_indices))
+        top_local = np.argsort(candidate_scores)[::-1][:k]
+        ranked = candidate_indices[top_local]
 
         results = []
         top_pref_genres = sorted(user_profile.items(), key=lambda x: x[1], reverse=True)
         top_genre_names = [g for g, s in top_pref_genres if s > 0][:2]
 
         for i in ranked:
-            movie_dict = self._format_movie_dict(self.movies_df.iloc[i].to_dict())
+            movie_dict = dict(self._formatted_records[i])
             c_score = float(content_scores[i])
             cf_score = float(collab_scores[i])
             p_score = float(pref_normalized[i])
@@ -734,6 +836,9 @@ class RecommendationEngine:
                 movie_dict["explanation"] = f"Highly rated discovery based on consensus ({movie_dict.get('imdb_rating') or movie_dict.get('vote_average')}/10 IMDb rating)."
 
             results.append(movie_dict)
+
+        if not user_interactions and not favorite_genres:
+            self._rec_cache[cache_key] = [dict(item) for item in results]
 
         return results
 

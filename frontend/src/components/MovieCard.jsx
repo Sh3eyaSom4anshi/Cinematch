@@ -7,7 +7,7 @@ import { useToast } from '../context/ToastContext';
 import { watchlistApi, interactionsApi } from '../api/userActions';
 import { MoviePoster } from './MoviePoster';
 
-export const MovieCard = ({ movie, matchScore, onWatchlistChange }) => {
+export const MovieCard = React.memo(({ movie, matchScore, onWatchlistChange }) => {
   const [isHovered, setIsHovered] = useState(false);
   const [inWatchlist, setInWatchlist] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
@@ -201,7 +201,7 @@ export const MovieCard = ({ movie, matchScore, onWatchlistChange }) => {
       </div>
     </motion.div>
   );
-};
+});
 
 const styles = {
   card: {

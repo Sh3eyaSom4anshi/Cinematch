@@ -55,17 +55,20 @@ class MovieService:
         if not query or len(query.strip()) < 1:
             return []
         engine = get_engine()
-        df = engine.movies_df
         q = query.strip().casefold()
 
-        # Prefix matches first, then contains
-        prefix_mask = df["title"].astype(str).str.casefold().str.startswith(q)
-        contains_mask = df["title"].astype(str).str.casefold().str.contains(q, regex=False) & ~prefix_mask
-        
-        matches = pd.concat([df[prefix_mask], df[contains_mask]]).head(limit)
+        # Prefix matches first, then contains (using precomputed lowercase title series)
+        prefix_mask = engine._title_lower.str.startswith(q)
+        contains_mask = engine._title_lower.str.contains(q, regex=False) & ~prefix_mask
+
+        matched_indices = list(engine.movies_df.index[prefix_mask][:limit])
+        if len(matched_indices) < limit:
+            remaining = limit - len(matched_indices)
+            matched_indices.extend(list(engine.movies_df.index[contains_mask][:remaining]))
+
         results = []
-        for _, r in matches.iterrows():
-            m_dict = engine._format_movie_dict(r.to_dict())
+        for idx in matched_indices:
+            m_dict = engine._formatted_records[idx]
             results.append({
                 "id": m_dict["id"],
                 "tmdb_id": m_dict["tmdb_id"],
@@ -81,13 +84,9 @@ class MovieService:
 
     @staticmethod
     def get_all_genres() -> List[str]:
-        """Return unique list of movie genres."""
+        """Return unique sorted list of movie genres (cached)."""
         engine = get_engine()
-        all_genres = set()
-        for g_list in engine.movies_df["genres"]:
-            if isinstance(g_list, list):
-                all_genres.update(g_list)
-        return sorted([g for g in all_genres if g and g != "(no genres listed)"])
+        return engine.get_all_genres()
 
     @classmethod
     def get_categories(cls, user_id: Optional[int] = None) -> Dict[str, Any]:
@@ -127,10 +126,7 @@ class MovieService:
         df = engine.movies_df
 
         def fmt_list(dataframe, n=15):
-            return [
-                engine._format_movie_dict(r.to_dict())
-                for _, r in dataframe.head(n).iterrows()
-            ]
+            return [dict(engine._formatted_records[idx]) for idx in dataframe.index[:n]]
 
         # 1. Hero Spotlight: high visual appeal with valid poster and high popularity/rating
         hero_df = df[

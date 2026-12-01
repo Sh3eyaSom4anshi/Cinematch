@@ -10,10 +10,16 @@ from ml.recommendation_engine import get_engine, jaccard_similarity
 
 analytics_bp = Blueprint("analytics", __name__, url_prefix="/api/analytics")
 
+_cached_analytics = None
+
 
 @analytics_bp.route("", methods=["GET"])
 @jwt_required(optional=True)
 def get_analytics():
+    global _cached_analytics
+    if _cached_analytics is not None:
+        return jsonify(_cached_analytics), 200
+
     engine = get_engine()
     df = engine.movies_df
 
@@ -24,18 +30,17 @@ def get_analytics():
     avg_rating = round(float(df["imdb_rating"].dropna().mean()), 2)
     max_rating = round(float(df["imdb_rating"].dropna().max()), 1)
 
-    # 2. Genre Distribution
+    # 2. Genre Distribution (fast pass over precomputed formatted records)
     genre_counts = {}
     genre_ratings = {}
-    for _, row in df.iterrows():
-        glist = row.get("genres")
-        r = row.get("imdb_rating")
-        if isinstance(glist, list):
-            for g in glist:
-                if g and g != "(no genres listed)":
-                    genre_counts[g] = genre_counts.get(g, 0) + 1
-                    if pd.notna(r):
-                        genre_ratings.setdefault(g, []).append(float(r))
+    for rec in engine._formatted_records:
+        glist = rec.get("genres", [])
+        r = rec.get("imdb_rating")
+        for g in glist:
+            if g and g != "(no genres listed)":
+                genre_counts[g] = genre_counts.get(g, 0) + 1
+                if r is not None:
+                    genre_ratings.setdefault(g, []).append(float(r))
 
     genre_distribution = []
     for g, count in sorted(genre_counts.items(), key=lambda x: x[1], reverse=True)[:15]:
@@ -125,7 +130,7 @@ def get_analytics():
         }
     }
 
-    return jsonify({
+    _cached_analytics = {
         "catalog_stats": {
             "total_movies": total_movies,
             "total_imdb_linked": total_imdb_linked,
@@ -139,4 +144,5 @@ def get_analytics():
         "rating_distribution": rating_buckets,
         "era_distribution": era_distribution,
         "discrete_mathematics": discrete_math,
-    }), 200
+    }
+    return jsonify(_cached_analytics), 200

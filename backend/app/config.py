@@ -40,9 +40,12 @@ class Config:
     # Determine default SQLAlchemy DB URI
     custom_db_url = os.getenv("DATABASE_URL")
     if custom_db_url:
+        # Render PostgreSQL uses postgres:// prefix; SQLAlchemy 2.0 requires postgresql://
+        if custom_db_url.startswith("postgres://"):
+            custom_db_url = "postgresql://" + custom_db_url[len("postgres://"):]
         SQLALCHEMY_DATABASE_URI = custom_db_url
     else:
-        # Default to MySQL with PyMySQL
+        # Default to MySQL with PyMySQL (automatically falls back to SQLite if unreachable)
         mysql_url = f"mysql+pymysql://{MYSQL_USER}:{MYSQL_PASSWORD}@{MYSQL_HOST}:{MYSQL_PORT}/{MYSQL_DATABASE}?charset=utf8mb4"
         SQLALCHEMY_DATABASE_URI = mysql_url
 
@@ -50,7 +53,7 @@ class Config:
     SQLALCHEMY_ENGINE_OPTIONS = {
         "pool_recycle": 280,
         "pool_pre_ping": True,
-    }
+    } if custom_db_url or MYSQL_HOST != "localhost" else {}
 
     # TMDB optional credentials
     TMDB_API_KEY = os.getenv("TMDB_API_KEY")

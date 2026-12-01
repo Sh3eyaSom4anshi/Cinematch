@@ -346,3 +346,10 @@ button {
     display: flex !important;
   }
 }
+
+@media (max-width: 768px) {
+  .movie-details-grid {
+    grid-template-columns: 1fr !important;
+    gap: 1.75rem !important;
+  }
+}

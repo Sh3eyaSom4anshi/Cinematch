@@ -84,7 +84,8 @@ export const Navbar = () => {
 
   const handlePillClick = (searchTerm) => {
     setQuery(searchTerm);
-    navigate(`/search?q=${encodeURIComponent(searchTerm)}`);
+    setShowDropdown(false);
+    navigate(`/recommendations?q=${encodeURIComponent(searchTerm)}`);
   };
 
   const handleSearchSubmit = (e) => {

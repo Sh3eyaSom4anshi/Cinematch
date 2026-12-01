@@ -1,4 +1,5 @@
 import os
+import gzip
 import logging
 from flask import Flask, jsonify, request, send_from_directory
 from sqlalchemy.exc import OperationalError
@@ -33,22 +34,29 @@ def create_app(config_class=Config):
 
     # Test database connectivity and handle fallback if MySQL is offline
     db_uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    is_render_without_mysql = bool(os.getenv("RENDER")) and os.getenv("MYSQL_HOST", "localhost") == "localhost" and not os.getenv("DATABASE_URL")
     if "mysql" in db_uri and not app.config.get("TESTING"):
-        try:
-            import pymysql
-            from sqlalchemy import create_engine, text
-            test_engine = create_engine(db_uri, connect_args={"connect_timeout": 2})
-            with test_engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            logger.info("Successfully connected to MySQL database.")
-        except Exception as e:
-            logger.warning(
-                f"MySQL connection check failed ({e}). "
-                "Falling back to local SQLite instance for continuous operation."
-            )
+        if is_render_without_mysql:
+            logger.info("Render environment detected without external MySQL/DATABASE_URL; using SQLite instance.")
             os.makedirs(app.instance_path, exist_ok=True)
             sqlite_fallback = f"sqlite:///{os.path.join(app.instance_path, 'movie_recommendation.db')}"
             app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_fallback
+        else:
+            try:
+                import pymysql
+                from sqlalchemy import create_engine, text
+                test_engine = create_engine(db_uri, connect_args={"connect_timeout": 2})
+                with test_engine.connect() as conn:
+                    conn.execute(text("SELECT 1"))
+                logger.info("Successfully connected to MySQL database.")
+            except Exception as e:
+                logger.warning(
+                    f"MySQL connection check failed ({e}). "
+                    "Falling back to local SQLite instance for continuous operation."
+                )
+                os.makedirs(app.instance_path, exist_ok=True)
+                sqlite_fallback = f"sqlite:///{os.path.join(app.instance_path, 'movie_recommendation.db')}"
+                app.config["SQLALCHEMY_DATABASE_URI"] = sqlite_fallback
 
     # Initialize extensions
     db.init_app(app)
@@ -74,6 +82,7 @@ def create_app(config_class=Config):
     from app.routes.watchlist import watchlist_bp
     from app.routes.profile import profile_bp
     from app.routes.analytics import analytics_bp
+    from app.routes.contact import contact_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(movies_bp)
@@ -83,17 +92,54 @@ def create_app(config_class=Config):
     app.register_blueprint(watchlist_bp)
     app.register_blueprint(profile_bp)
     app.register_blueprint(analytics_bp)
+    app.register_blueprint(contact_bp)
+
+    # Lightweight Gzip compression for JSON & static text assets to cut network latency
+    @app.after_request
+    def compress_response(response):
+        accept_encoding = request.headers.get("Accept-Encoding", "")
+        if (
+            "gzip" not in accept_encoding.lower()
+            or response.status_code < 200
+            or response.status_code >= 300
+            or response.direct_passthrough
+            or "Content-Encoding" in response.headers
+        ):
+            return response
+
+        mimetype = response.mimetype or ""
+        compressible = (
+            mimetype.startswith("application/json")
+            or mimetype.startswith("text/")
+            or mimetype == "application/javascript"
+            or mimetype == "image/svg+xml"
+        )
+        if not compressible:
+            return response
+
+        data = response.get_data()
+        if len(data) < 1024:
+            return response
+
+        compressed = gzip.compress(data, compresslevel=6)
+        response.set_data(compressed)
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Content-Length"] = len(compressed)
+        response.headers["Vary"] = "Accept-Encoding"
+        return response
 
     # Global health check endpoint
     @app.route("/api/health", methods=["GET"])
     def health_check():
         engine = get_engine()
+        db_uri = app.config["SQLALCHEMY_DATABASE_URI"]
+        db_type = "postgresql" if "postgres" in db_uri else ("mysql" if "mysql" in db_uri else "sqlite")
         return jsonify({
             "status": "healthy",
             "service": "CineMatch Movie Recommendation API",
             "ml_engine_loaded": engine.is_loaded,
             "indexed_movies": len(engine.movies_df),
-            "database_uri_type": "mysql" if "mysql" in app.config["SQLALCHEMY_DATABASE_URI"] else "sqlite",
+            "database_uri_type": db_type,
         }), 200
 
     # SPA Frontend and Static Asset Serving Route (Unified Single-URL Architecture)
@@ -107,12 +153,17 @@ def create_app(config_class=Config):
         # 2. If a physical static file exists in dist (e.g. assets/*, favicon.svg, images/*), serve it
         target = os.path.join(dist_dir, path)
         if path != "" and os.path.isfile(target):
-            return send_from_directory(dist_dir, path)
+            resp = send_from_directory(dist_dir, path)
+            if path.startswith("assets/"):
+                resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            return resp
 
         # 3. SPA Fallback: serve index.html for all client routes (/about, /contact, /movie/<id>, /dashboard, etc.)
         index_file = os.path.join(dist_dir, "index.html")
         if os.path.isfile(index_file):
-            return send_from_directory(dist_dir, "index.html")
+            resp = send_from_directory(dist_dir, "index.html")
+            resp.headers["Cache-Control"] = "no-cache"
+            return resp
 
         # 4. Fallback if frontend build files are not found
         return jsonify({

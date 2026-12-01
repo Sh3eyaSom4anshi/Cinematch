@@ -15,13 +15,17 @@ import {
   ExternalLink,
   Sparkles,
   Info,
+  AlertCircle,
+  RotateCcw,
 } from 'lucide-react';
 import { moviesApi } from '../api/movies';
+import { recommendationsApi } from '../api/recommendations';
 import { interactionsApi, ratingsApi, watchlistApi } from '../api/userActions';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { StarRating } from '../components/StarRating';
 import { MovieCard } from '../components/MovieCard';
+import { MovieCardSkeleton } from '../components/Skeleton';
 import { MoviePoster } from '../components/MoviePoster';
 
 export const MovieDetailsPage = () => {
@@ -33,6 +37,8 @@ export const MovieDetailsPage = () => {
   const [movie, setMovie] = useState(null);
   const [similarMovies, setSimilarMovies] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [similarLoading, setSimilarLoading] = useState(true);
+  const [similarError, setSimilarError] = useState(null);
 
   // User interaction states
   const [isLiked, setIsLiked] = useState(false);
@@ -42,17 +48,50 @@ export const MovieDetailsPage = () => {
   const [userRating, setUserRating] = useState(0);
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
+  const fetchSimilarMovies = async (movieId, currentMovie = null) => {
+    setSimilarLoading(true);
+    setSimilarError(null);
+    try {
+      let res = await moviesApi.getSimilarMovies(movieId, 12);
+      let list = res?.results || [];
+      // Backup check via /api/recommendations/similar/:id if primary returns empty
+      if (list.length === 0) {
+        try {
+          const backupRes = await recommendationsApi.getSimilar(movieId, 12);
+          list = backupRes?.results || [];
+        } catch {
+          // ignore backup error if primary succeeded with empty list
+        }
+      }
+      // Ensure currently opened movie is never listed among recommendations
+      const currentTmdbId = currentMovie?.tmdb_id ? Number(currentMovie.tmdb_id) : Number(movieId);
+      const currentTitle = currentMovie?.title?.trim().toLowerCase();
+      const filtered = list.filter((m) => {
+        if (m.tmdb_id && Number(m.tmdb_id) === currentTmdbId) return false;
+        if (currentTitle && m.title && m.title.trim().toLowerCase() === currentTitle) return false;
+        return true;
+      });
+      setSimilarMovies(filtered);
+    } catch (err) {
+      console.error('Error fetching similar movies:', err);
+      setSimilarError('Unable to load similar movie recommendations right now.');
+    } finally {
+      setSimilarLoading(false);
+    }
+  };
+
   useEffect(() => {
+    let active = true;
     const fetchMovieDetails = async () => {
       setLoading(true);
+      setSimilarLoading(true);
+      setSimilarError(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+
       try {
-        const [movieData, similarData] = await Promise.all([
-          moviesApi.getMovieDetails(id),
-          moviesApi.getSimilarMovies(id, 12),
-        ]);
+        const movieData = await moviesApi.getMovieDetails(id);
+        if (!active) return;
         setMovie(movieData);
-        setSimilarMovies(similarData.results || []);
 
         if (movieData.user_state) {
           setIsLiked(movieData.user_state.is_liked || false);
@@ -60,16 +99,24 @@ export const MovieDetailsPage = () => {
           setInWatchlist(movieData.user_state.in_watchlist || false);
           setUserRating(movieData.user_state.user_rating || 0);
         }
+        setLoading(false);
+
+        // Fetch similar movies independently so movie details always render immediately
+        await fetchSimilarMovies(movieData.tmdb_id || id, movieData);
       } catch (err) {
+        if (!active) return;
         console.error('Error fetching movie details:', err);
         showToast('Movie not found or failed to load', 'error');
-      } finally {
         setLoading(false);
+        setSimilarLoading(false);
       }
     };
 
     fetchMovieDetails();
-  }, [id]);
+    return () => {
+      active = false;
+    };
+  }, [id, isAuthenticated]);
 
   const requireAuth = () => {
     if (!isAuthenticated) {
@@ -219,7 +266,7 @@ export const MovieDetailsPage = () => {
 
       <div className="container" style={styles.detailsContainer}>
         {/* Main Details Presentation */}
-        <div style={styles.layoutGrid}>
+        <div className="movie-details-grid" style={styles.layoutGrid}>
           {/* Left Column: Poster & Quick Actions */}
           <div style={styles.leftCol}>
             <motion.div
@@ -410,23 +457,43 @@ export const MovieDetailsPage = () => {
           </div>
         </div>
 
-        {/* Similar Movies Section with Hybrid Explanations */}
-        {similarMovies.length > 0 && (
-          <div style={{ marginTop: '4rem' }}>
-            <div style={styles.similarHeader}>
-              <div>
-                <h2 style={{ fontSize: '1.4rem', color: '#fff', fontWeight: 700 }}>
-                  Similar Movies You Might Enjoy
-                </h2>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 2 }}>
-                  Movies with similar themes, storylines, and genre appeal
-                </p>
-              </div>
+        {/* Similar Movies / You May Also Like Section */}
+        <div style={{ marginTop: '4rem' }}>
+          <div style={styles.similarHeader}>
+            <div>
+              <h2 style={{ fontSize: '1.4rem', color: '#fff', fontWeight: 700 }}>
+                You May Also Like — Similar Movies
+              </h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: 2 }}>
+                Movies with similar themes, storylines, and genre appeal
+              </p>
             </div>
+          </div>
 
+          {similarLoading ? (
             <div style={styles.similarGrid}>
-              {similarMovies.map((simMovie) => (
-                <div key={simMovie.tmdb_id || simMovie.id} style={styles.similarCardWrap}>
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <MovieCardSkeleton key={i} />
+              ))}
+            </div>
+          ) : similarError ? (
+            <div className="empty-state-box">
+              <AlertCircle size={36} color="var(--accent-crimson)" style={{ margin: '0 auto 0.6rem auto' }} />
+              <h3>Could Not Load Similar Movies</h3>
+              <p style={{ marginBottom: '1rem' }}>{similarError}</p>
+              <button
+                onClick={() => fetchSimilarMovies(movie.tmdb_id || id, movie)}
+                className="btn btn-secondary"
+                style={{ margin: '0 auto' }}
+              >
+                <RotateCcw size={15} />
+                Retry Similar Movies
+              </button>
+            </div>
+          ) : similarMovies.length > 0 ? (
+            <div style={styles.similarGrid}>
+              {similarMovies.map((simMovie, idx) => (
+                <div key={simMovie.tmdb_id || simMovie.id || idx} style={styles.similarCardWrap}>
                   <MovieCard
                     movie={simMovie}
                     matchScore={simMovie.similarity_score}
@@ -439,8 +506,14 @@ export const MovieDetailsPage = () => {
                 </div>
               ))}
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="empty-state-box">
+              <Film size={32} color="var(--text-muted)" style={{ margin: '0 auto 0.6rem auto' }} />
+              <h3>No Similar Movies Found</h3>
+              <p>No closely matching titles are currently available for "{movie.title}".</p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

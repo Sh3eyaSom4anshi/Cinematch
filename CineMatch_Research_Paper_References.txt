@@ -1,0 +1,48 @@
+CineMatch IEEE Research Paper — Verified References List
+Paper Title: CineMatch: An Intelligent Movie Recommendation System Using Content-Based Filtering and Similarity Analysis
+Format: IEEE Numbered Citation Style (Ordered by First Appearance)
+
+[1] G. Adomavicius and A. Tuzhilin, "Toward the next generation of recommender systems: A survey of the state-of-the-art and possible extensions," IEEE Transactions on Knowledge and Data Engineering (TKDE), vol. 17, no. 6, pp. 734–749, Jun. 2005.
+DOI: https://doi.org/10.1109/TKDE.2005.99
+
+[2] F. M. Harper and J. A. Konstan, "The MovieLens Datasets: History and Context," ACM Transactions on Interactive Intelligent Systems (TiiS), vol. 5, no. 4, Art. 19, pp. 1–19, Dec. 2015.
+DOI: https://doi.org/10.1145/2827872
+
+[3] M. J. Pazzani and D. Billsus, "Content-based recommendation systems," in The Adaptive Web: Methods and Strategies of Web Personalization (Lecture Notes in Computer Science, vol. 4321), P. Brusilovsky, A. Kobsa, and W. Nejdl, Eds. Berlin, Heidelberg: Springer, 2007, pp. 325–341.
+DOI: https://doi.org/10.1007/978-3-540-72079-9_10
+
+[4] P. Lops, M. de Gemmis, and G. Semeraro, "Content-based recommender systems: State of the art and trends," in Recommender Systems Handbook, F. Ricci, L. Rokach, B. Shapira, and P. B. Kantor, Eds. Boston, MA: Springer, 2011, pp. 73–105.
+DOI: https://doi.org/10.1007/978-0-387-85820-3_3
+
+[5] B. Sarwar, G. Karypis, J. Konstan, and J. Riedl, "Item-based collaborative filtering recommendation algorithms," in Proceedings of the 10th International Conference on World Wide Web (WWW '01), Hong Kong, May 2001, pp. 285–295.
+DOI: https://doi.org/10.1145/371920.372071
+
+[6] Y. Koren, R. Bell, and C. Volinsky, "Matrix factorization techniques for recommender systems," Computer (IEEE), vol. 42, no. 8, pp. 30–37, Aug. 2009.
+DOI: https://doi.org/10.1109/MC.2009.263
+
+[7] R. Burke, "Hybrid recommender systems: Survey and experiments," User Modeling and User-Adapted Interaction, vol. 12, no. 4, pp. 331–370, Nov. 2002.
+DOI: https://doi.org/10.1023/A:1021240730564
+
+[8] G. Salton, A. Wong, and C. S. Yang, "A vector space model for automatic indexing," Communications of the ACM, vol. 18, no. 11, pp. 613–620, Nov. 1975.
+DOI: https://doi.org/10.1145/361219.361220
+
+[9] G. Salton and C. Buckley, "Term-weighting approaches in automatic text retrieval," Information Processing & Management, vol. 24, no. 5, pp. 513–523, 1988.
+DOI: https://doi.org/10.1016/0306-4573(88)90021-0
+
+[10] P. Jaccard, "The distribution of the flora in the alpine zone," The New Phytologist, vol. 11, no. 2, pp. 37–50, Feb. 1912.
+DOI: https://doi.org/10.1111/j.1469-8137.1912.tb05611.x
+
+[11] F. Pedregosa et al., "Scikit-learn: Machine learning in Python," Journal of Machine Learning Research (JMLR), vol. 12, no. 85, pp. 2825–2830, 2011.
+URL: https://jmlr.org/papers/v12/pedregosa11a.html
+
+[12] IMDb, "IMDb Non-Commercial Datasets," IMDb Developer Documentation.
+URL: https://developer.imdb.com/non-commercial-datasets/
+
+[13] The Movie Database (TMDB), "TMDB API Documentation," TMDB Developer Portal.
+URL: https://developer.themoviedb.org/docs
+
+[14] Pallets Projects, "Flask Web Development Documentation."
+URL: https://flask.palletsprojects.com/
+
+[15] SQLAlchemy, "SQLAlchemy Database Toolkit and ORM Documentation."
+URL: https://www.sqlalchemy.org/

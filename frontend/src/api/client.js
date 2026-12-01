@@ -31,9 +31,25 @@ client.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor to handle errors cleanly
+// Response interceptor to handle errors cleanly and guard JSON parsing
 client.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (typeof response.data === 'string') {
+      const trimmed = response.data.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          // Replace bare NaN/Infinity tokens safely if any legacy response emits them
+          const sanitized = trimmed
+            .replace(/:\s*NaN\b/g, ': null')
+            .replace(/:\s*-?Infinity\b/g, ': null');
+          response.data = JSON.parse(sanitized);
+        } catch {
+          // leave untouched if genuinely not JSON
+        }
+      }
+    }
+    return response;
+  },
   (error) => {
     if (error.response && error.response.status === 401) {
       // If token expired, clear invalid session token

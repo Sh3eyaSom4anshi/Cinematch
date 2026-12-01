@@ -1,7 +1,9 @@
 import os
 import gzip
+import math
 import logging
 from flask import Flask, jsonify, request, send_from_directory
+from flask.json.provider import DefaultJSONProvider
 from sqlalchemy.exc import OperationalError
 from app.config import Config
 from app.extensions import db, jwt, cors
@@ -9,6 +11,26 @@ from ml.recommendation_engine import get_engine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_for_json(obj):
+    """Recursively convert NaN/Infinity floats into JSON null so browsers never fail JSON.parse."""
+    if isinstance(obj, float):
+        return None if (math.isnan(obj) or math.isinf(obj)) else obj
+    if isinstance(obj, dict):
+        return {k: _sanitize_for_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_for_json(v) for v in obj]
+    return obj
+
+
+class StrictSafeJSONProvider(DefaultJSONProvider):
+    def dumps(self, obj, **kwargs):
+        kwargs.setdefault("allow_nan", False)
+        try:
+            return super().dumps(obj, **kwargs)
+        except ValueError:
+            return super().dumps(_sanitize_for_json(obj), **kwargs)
 
 
 def create_app(config_class=Config):
@@ -23,6 +45,7 @@ def create_app(config_class=Config):
         static_folder=dist_dir,
         static_url_path="",
     )
+    app.json = StrictSafeJSONProvider(app)
     app.config.from_object(config_class)
 
     # Initialize CORS

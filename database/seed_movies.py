@@ -85,11 +85,19 @@ def seed_movies(csv_path=None, limit=None):
         if not poster_url and poster_path:
             poster_url = make_poster_url(poster_path)
 
-        release_year = int(row["release_year"]) if pd.notna(row.get("release_year")) and str(row.get("release_year")).isdigit() else None
+        raw_year = row.get("release_year")
+        try:
+            release_year = int(float(raw_year)) if pd.notna(raw_year) else None
+        except (ValueError, TypeError):
+            release_year = None
         release_date = str(row["release_date"]).strip() if pd.notna(row.get("release_date")) else (f"{release_year}-01-01" if release_year else None)
         overview = str(row["overview"]).strip() if pd.notna(row.get("overview")) else ""
         director = str(row["director"]).strip() if pd.notna(row.get("director")) else None
-        runtime = int(row["runtime"]) if pd.notna(row.get("runtime")) and str(row.get("runtime")).isdigit() else None
+        raw_rt = row.get("runtime")
+        try:
+            runtime = int(float(raw_rt)) if pd.notna(raw_rt) else None
+        except (ValueError, TypeError):
+            runtime = None
         trailer_url = str(row.get("trailer_url", "")).strip() if pd.notna(row.get("trailer_url")) else None
 
         imdb_rating = float(row.get("imdb_rating")) if pd.notna(row.get("imdb_rating")) else None

@@ -57,8 +57,9 @@ export const MoodContextPage = () => {
     setHasQueried(true);
     try {
       const res = await recommendationsApi.getMoodRecommendations(mood, context, 16);
-      setResults(res.results || []);
-      showToast(`Curated 16 movies for ${mood} mood & ${context} context!`, 'success');
+      const list = Array.isArray(res?.results) ? res.results : [];
+      setResults(list);
+      showToast(`Curated ${list.length} movies for ${mood} mood & ${context} context!`, 'success');
     } catch (err) {
       console.error('Error getting mood recommendations:', err);
       showToast('Failed to fetch recommendations', 'error');

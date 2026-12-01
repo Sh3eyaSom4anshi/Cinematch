@@ -14,6 +14,7 @@ while expanding to the 10,289 unified film catalogue.
 import os
 import ast
 import json
+import math
 import logging
 from typing import List, Dict, Any, Optional, Tuple, Set
 import numpy as np
@@ -843,60 +844,94 @@ class RecommendationEngine:
         return results
 
     def _format_movie_dict(self, row: Dict[str, Any]) -> Dict[str, Any]:
-        """Sanitize and format movie record for JSON serialization."""
-        rec_id = int(row.get("id", 0))
-        tmdb_id = int(row.get("tmdb_id")) if pd.notna(row.get("tmdb_id")) else rec_id
-        movielens_id = int(row.get("movielens_id")) if pd.notna(row.get("movielens_id")) else None
-        imdb_id = str(row.get("imdb_id")).strip() if pd.notna(row.get("imdb_id")) else None
+        """Sanitize and format movie record for strict RFC-8259 JSON serialization (no NaN/Inf)."""
+        def clean_str(val: Any) -> Optional[str]:
+            if val is None or pd.isna(val):
+                return None
+            s = str(val).strip()
+            return None if (not s or s.lower() in ("nan", "none", "null")) else s
 
-        poster_path = row.get("poster_path")
-        poster_url = row.get("poster_url") or make_poster_url(poster_path)
-        backdrop_url = row.get("backdrop_url") or make_backdrop_url(poster_path)
+        def safe_float(val: Any, default: Optional[float] = None) -> Optional[float]:
+            if val is None or pd.isna(val):
+                return default
+            try:
+                f = float(val)
+                return default if (math.isnan(f) or math.isinf(f)) else f
+            except Exception:
+                return default
+
+        def safe_int(val: Any, default: Optional[int] = None) -> Optional[int]:
+            f = safe_float(val, None)
+            if f is None:
+                return default
+            try:
+                return int(round(f))
+            except Exception:
+                return default
+
+        rec_id = safe_int(row.get("id"), 0) or 0
+        tmdb_id = safe_int(row.get("tmdb_id"), rec_id) or rec_id
+        movielens_id = safe_int(row.get("movielens_id"), None)
+        imdb_id = clean_str(row.get("imdb_id"))
+
+        poster_path = clean_str(row.get("poster_path"))
+        poster_url = clean_str(row.get("poster_url")) or make_poster_url(poster_path)
+        backdrop_url = clean_str(row.get("backdrop_url")) or make_backdrop_url(poster_path)
 
         genres = row.get("genres", [])
         if isinstance(genres, str):
             genres = parse_list_field(genres)
+        elif not isinstance(genres, list):
+            genres = []
 
         cast = row.get("cast", [])
         if isinstance(cast, str):
             cast = parse_list_field(cast)
+        elif not isinstance(cast, list):
+            cast = []
 
         keywords = row.get("keywords", [])
         if isinstance(keywords, str):
             keywords = parse_list_field(keywords)
+        elif not isinstance(keywords, list):
+            keywords = []
 
-        imdb_rating = float(row.get("imdb_rating")) if pd.notna(row.get("imdb_rating")) else None
-        imdb_votes = int(row.get("imdb_votes", 0)) if pd.notna(row.get("imdb_votes")) else 0
-        vote_avg = imdb_rating if imdb_rating is not None else float(row.get("vote_average", 0.0) or 0.0)
-        popularity = float(row.get("tmdb_popularity", 0.0) or 0.0)
+        imdb_rating = safe_float(row.get("imdb_rating"), None)
+        imdb_votes = safe_int(row.get("imdb_votes"), 0) or 0
+        vote_avg = imdb_rating if imdb_rating is not None else (safe_float(row.get("vote_average"), 0.0) or 0.0)
+        popularity = safe_float(row.get("tmdb_popularity"), 0.0) or 0.0
 
-        release_year = int(row.get("release_year")) if pd.notna(row.get("release_year")) and str(row.get("release_year")).isdigit() else None
-        runtime = int(row.get("runtime")) if pd.notna(row.get("runtime")) and str(row.get("runtime")).isdigit() else None
+        release_year = safe_int(row.get("release_year"), None)
+        runtime = safe_int(row.get("runtime"), None)
+
+        title = clean_str(row.get("title")) or "Untitled"
+        original_title = clean_str(row.get("original_title")) or title
+        release_date = clean_str(row.get("release_date")) or (f"{release_year}-01-01" if release_year else None)
 
         return {
             "id": rec_id,
             "imdb_id": imdb_id,
             "movielens_id": movielens_id,
             "tmdb_id": tmdb_id,
-            "title": str(row.get("title", "")),
-            "original_title": str(row.get("original_title", row.get("title", ""))),
+            "title": title,
+            "original_title": original_title,
             "release_year": release_year,
-            "release_date": str(row.get("release_date", "")) if pd.notna(row.get("release_date")) else (f"{release_year}-01-01" if release_year else None),
+            "release_date": release_date,
             "runtime": runtime,
-            "overview": str(row.get("overview", "")) if pd.notna(row.get("overview")) else "",
+            "overview": clean_str(row.get("overview")) or "",
             "genres": genres,
             "imdb_rating": round(imdb_rating, 1) if imdb_rating is not None else None,
             "imdb_votes": imdb_votes,
             "vote_average": round(vote_avg, 1),
             "vote_count": imdb_votes,
             "popularity": round(popularity, 2),
-            "poster_path": poster_path if pd.notna(poster_path) else None,
+            "poster_path": poster_path,
             "poster_url": poster_url,
             "backdrop_url": backdrop_url,
-            "director": str(row.get("director", "")) if pd.notna(row.get("director")) else None,
+            "director": clean_str(row.get("director")),
             "cast": cast[:15],
             "keywords": keywords[:20],
-            "trailer_url": str(row.get("trailer_url", "")) if pd.notna(row.get("trailer_url")) else None,
+            "trailer_url": clean_str(row.get("trailer_url")),
         }
 
 

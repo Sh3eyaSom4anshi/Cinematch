@@ -1,3 +1,4 @@
+import json
 import time
 from unittest.mock import patch, MagicMock
 
@@ -20,12 +21,35 @@ def test_inception_details_and_similar_movies(client):
     res = client.get("/api/movies/27205")
     assert res.status_code == 200
     assert res.json["title"] == "Inception"
+    assert res.json["release_year"] == 2010
 
     sim = client.get("/api/movies/27205/similar?limit=12")
     assert sim.status_code == 200
     results = sim.json["results"]
     assert len(results) == 12
     assert all(m["tmdb_id"] != 27205 and m["title"] != "Inception" for m in results)
+
+
+def test_strict_valid_json_no_nan_anywhere(client, auth_headers):
+    """Ensure no API endpoint emits non-standard NaN or Infinity tokens that break JS JSON.parse()."""
+    def reject_nonstandard_json_constant(const):
+        raise ValueError(f"Non-standard JSON constant emitted: {const}")
+
+    endpoints = [
+        ("GET", "/api/recommendations?limit=24", None, None),
+        ("GET", "/api/movies/1058424/similar?limit=12", None, None),
+        ("GET", "/api/movies/969681/similar?limit=12", None, None),
+        ("POST", "/api/recommendations/mood-context", {"mood": "thrilling", "context": "weekend", "limit": 16}, None),
+        ("GET", "/api/recommendations/dashboard", None, auth_headers),
+    ]
+    for meth, path, payload, hdrs in endpoints:
+        if meth == "GET":
+            res = client.get(path, headers=hdrs)
+        else:
+            res = client.post(path, json=payload, headers=hdrs)
+        assert res.status_code == 200
+        raw_txt = res.data.decode("utf-8")
+        json.loads(raw_txt, parse_constant=reject_nonstandard_json_constant)
 
 
 def test_interaction_rating_watchlist_on_unseeded_movie(client, auth_headers):

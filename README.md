@@ -2,6 +2,11 @@
 
 > **An intelligent movie discovery and recommendation platform combining Machine Learning, user interaction history, and Discrete Mathematics to deliver personalized cinematic recommendations.**
 
+🌐 **Live Application:** [https://cinematch-backend-7vwz.onrender.com/](https://cinematch-backend-7vwz.onrender.com/)  
+🩺 **API Health Check:** [https://cinematch-backend-7vwz.onrender.com/api/health](https://cinematch-backend-7vwz.onrender.com/api/health)  
+📦 **GitHub Repository:** [https://github.com/Sh3eyaSom4anshi/Cinematch](https://github.com/Sh3eyaSom4anshi/Cinematch)
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=flat-square&logo=render&logoColor=black)](https://cinematch-backend-7vwz.onrender.com/)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-3.0+-000000?style=flat-square&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 [![React](https://img.shields.io/badge/React-19.0-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
@@ -27,36 +32,34 @@ The platform unifies 10,289 titles from **IMDb**, **MovieLens**, and **The Movie
 - **Personalized Movie Dashboard**: Dynamic, real-time recommendation rows tailored to individual viewing histories and implicit/explicit preference vectors.
 - **Content-Based Filtering**: High-dimensional TF-IDF vector space computing cosine distance across genres, directors, cast, plot overviews, and keyword tags.
 - **Collaborative Filtering**: Bipartite graph analysis and centered rating matrices utilizing MovieLens user benchmarks.
-- **Mood & Context Engine**: Contextual recommendations factoring in emotional mood (*Excited*, *Melancholic*, *Thoughtful*, *Adventurous*), viewing company, and available time.
-- **Unified Movie Search**: Sub-50ms debounced search-as-you-type autocomplete across titles, actors, directors, and genres.
+- **Mood & Context Engine**: Contextual recommendations factoring in emotional mood (*Happy*, *Romantic*, *Thrilling*, *Emotional*, *Thought-Provoking*, *Funny*, *Spooky*, *Inspired*) and viewing context (*Solo*, *Date Night*, *Family*, *Friends*, *Weekend*, *Late-Night*, *Quick Watch*, *Rewatch*).
+- **Unified Movie Search**: Fast debounced search-as-you-type autocomplete across 10,289 titles, actors, directors, and genres.
 - **Fallback Poster Engine**: Adaptive streaming-tier fallback displaying CineMatch cinematic placeholder branding whenever external TMDB imagery is missing or blocked.
-- **Interactive Academic Insights**: Built-in visualizers for Jaccard Set Theory, Binary Relations, Bipartite Graphs, Metric Spaces, and distribution histograms.
+- **About Us & Academic Insights**: Built-in visualizers for Jaccard Set Theory, Binary Relations, Bipartite Graphs, Metric Spaces, and catalog distributions on `/about`.
+- **Contact Us Email Delivery**: Server-side email delivery via Resend API or SMTP (`POST /api/contact`) with `Reply-To` routing to all four developers.
 - **User Watchlists & Ratings**: Authentication via JWT, saved watchlists, custom rating history, and interactive taste dashboards.
 
 ---
 
-## 🏛 System Architecture
+## 🏛 System Architecture (Unified Single-URL Deployment)
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        CineMatch Architecture                          │
+│               CineMatch Unified Single-URL Architecture                │
+│            https://cinematch-backend-7vwz.onrender.com/                │
 └────────────────────────────────────────────────────────────────────────┘
 
-  [ Client Tier: React 19 + Vite + Framer Motion ]
+  [ Client Browser: React 19 + Vite (Code-Split SPA) ]
          │
-         ▼  (RESTful JSON via Axios / JWT Bearer)
-  [ API Gateway Tier: Python Flask + Gunicorn ]
+         ▼  (Same-Origin Relative /api + Gzip Compression + JWT Bearer)
+  [ Unified Server: Python Flask + Gunicorn ]
          │
-    ┌────┴──────────────────────────────┬────────────────────────────┐
-    ▼                                   ▼                            ▼
-[ Auth & User Services ]      [ Movie Discovery ]       [ Hybrid ML Engine ]
-(JWT / bcrypt / Sessions)      (Catalog, Search)         (Content + Collab)
-    │                                   │                            │
-    ▼                                   ▼                            ▼
-[ Relational Database ]       [ Unified Catalog ]       [ Vector Space Artifacts ]
-• Users, Watchlists           • 10,289 Movies           • Sparse TF-IDF (25k dim)
-• Interactions, Ratings       • IMDb + MovieLens        • Cosine Similarity Matrix
-(MySQL with SQLite fallback)  • TMDB Posters/Backdrops  • Bipartite Graph Matrices
+    ┌────┴─────────────────────────┬──────────────────────────────┐
+    ▼                              ▼                              ▼
+[ SPA Static Assets ]     [ REST APIs & Auth ]          [ Hybrid ML Engine ]
+• frontend/dist/          • /api/movies, /api/contact   • Content + Collaborative
+• SPA Fallback Routing    • /api/recommendations/*      • Sparse TF-IDF (25k dim)
+• Cache & Gzip Headers    • MySQL / PostgreSQL / SQLite • MovieLens Matrix (9724x610)
 ```
 
 ---
@@ -96,7 +99,7 @@ The platform unifies 10,289 titles from **IMDb**, **MovieLens**, and **The Movie
 
 CineMatch computes recommendation affinity scores using a weighted hybrid formulation:
 
-$$\text{Final Score} = 0.40 \cdot S_{\text{content}} + 0.25 \cdot S_{\text{collab}} + 0.15 \cdot S_{\text{pref}} + 0.10 \cdot S_{\text{mood}} + 0.05 \cdot S_{\text{context}} + 0.05 \cdot R_{\text{norm}}$$
+$$\text{Final Score} = 0.30 \cdot S_{\text{content}} + 0.25 \cdot S_{\text{collab}} + 0.20 \cdot S_{\text{pref}} + 0.10 \cdot S_{\text{mood}} + 0.05 \cdot S_{\text{context}} + 0.10 \cdot R_{\text{norm}} + 0.05 \cdot B_{\text{pop}}$$
 
 Where:
 1. **Content Similarity ($S_{\text{content}}$)**: Angular distance on the unit hypersphere in $\mathbb{R}^{25000}$:
@@ -130,8 +133,8 @@ The relational database (`database/schema.sql`) contains five core tables:
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/Sh3eyaSom4anshi/CineMatch.git
-cd CineMatch
+git clone https://github.com/Sh3eyaSom4anshi/Cinematch.git
+cd Cinematch
 ```
 
 ### 2. Backend Setup
@@ -167,23 +170,23 @@ The application will launch at `http://localhost:5173`.
 
 ### 4. Running Backend Tests
 ```bash
-python -m pytest backend/tests/test_api.py -v
+python -m pytest backend/tests/ -v
 ```
 
 ---
 
 ## ☁️ Deployment Instructions
 
-### Deploying on Render
+### Unified Single-URL Deployment on Render
 
-CineMatch includes a ready-to-deploy **[render.yaml](render.yaml)** Blueprint:
+CineMatch includes a unified **[render.yaml](render.yaml)** Blueprint and **[build.sh](build.sh)** pipeline so both the React frontend and Flask + ML backend run from **one public URL** ([https://cinematch-backend-7vwz.onrender.com/](https://cinematch-backend-7vwz.onrender.com/)):
 
-1. Connect your GitHub repository (`Sh3eyaSom4anshi/CineMatch`) to [Render](https://render.com/).
-2. Create a new **Blueprint** instance from the connected repository.
-3. Render automatically provisions:
-   - **`cinematch-backend`**: Python Web Service running Gunicorn with health check at `/api/health`.
-   - **`cinematch-frontend`**: Static Site building React with Vite and SPA rewrite rules (`/* -> /index.html`).
-4. Set production environment variables (`DATABASE_URL`, `CORS_ORIGINS`, etc.) in the Render dashboard.
+1. Connect the GitHub repository (`Sh3eyaSom4anshi/Cinematch`) to [Render](https://render.com/).
+2. Render runs `bash build.sh` to install Python dependencies and compile `frontend/dist/`.
+3. Gunicorn serves both the REST APIs (`/api/*`) and React SPA static assets + client routing fallback (`/`, `/about`, `/contact`, `/movie/:id`, etc.).
+4. Configure optional environment variables in the Render Dashboard:
+   - **Persistent Database:** `DATABASE_URL` (PostgreSQL or MySQL connection string)
+   - **Contact Us Email Delivery:** `RESEND_API_KEY` + `CONTACT_FROM_EMAIL` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_USE_TLS=1`)
 
 ---
 

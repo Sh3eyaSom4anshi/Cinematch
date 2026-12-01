@@ -69,9 +69,9 @@ The edge set $E \subseteq U \times M$ connects a user $u \in U$ to a movie $m \i
 
 ## 4. Vector Metric Spaces & Cosine Similarity
 
-### Vector Space $\mathbb{R}^{10000}$
-Every movie's textual features (overview, genres, keywords, cast[:5], director) are vectorized using Term Frequency-Inverse Document Frequency (TF-IDF):
-$$\vec{v}(m) \in \mathbb{R}^{10000}$$
+### Vector Space $\mathbb{R}^{25000}$
+Every movie's textual features (title, genres, director, cast[:5], keywords[:10], overview) are vectorized using Term Frequency-Inverse Document Frequency (TF-IDF):
+$$\vec{v}(m) \in \mathbb{R}^{25000}$$
 Where each feature weight is:
 $$\text{TF-IDF}(t, d, D) = \text{TF}(t, d) \times \log\left(\frac{|D|}{1 + |\{d \in D : t \in d\}|}\right)$$
 
@@ -79,13 +79,13 @@ $$\text{TF-IDF}(t, d, D) = \text{TF}(t, d) \times \log\left(\frac{|D|}{1 + |\{d 
 The inner product space gives the angle $\theta$ between two movie vectors $\vec{a}$ and $\vec{b}$:
 $$\text{CosineSimilarity}(\vec{a}, \vec{b}) = \frac{\vec{a} \cdot \vec{b}}{\|\vec{a}\|_2 \|\vec{b}\|_2} = \frac{\sum_{i=1}^{n} a_i b_i}{\sqrt{\sum_{i=1}^{n} a_i^2} \sqrt{\sum_{i=1}^{n} b_i^2}}$$
 
-This matrix of size $599 \times 599$ is stored as a compressed sparse matrix (`cosine_similarity.npz`), ensuring $O(1)$ lookups during real-time recommendation scoring.
+Computed over the unified 10,289-movie TF-IDF sparse matrix and blended with MovieLens item-item collaborative cosine similarity (`0.55 content + 0.45 collaborative`) for real-time recommendation scoring.
 
 ---
 
 ## 5. Unified Recommendation Function
 
 The final ranking score for candidate movie $m$ given user $u$, mood $M_o$, and context $C_x$ is:
-$$\text{Score}(m \mid u, M_o, C_x) = 0.40 \cdot S_{\text{content}} + 0.25 \cdot S_{\text{pref}} + 0.15 \cdot S_{\text{mood}} + 0.10 \cdot S_{\text{context}} + 0.10 \cdot S_{\text{rating}}$$
+$$\text{Score}(m \mid u, M_o, C_x) = 0.30 \cdot S_{\text{content}} + 0.25 \cdot S_{\text{collab}} + 0.20 \cdot S_{\text{pref}} + 0.10 \cdot S_{\text{mood}} + 0.05 \cdot S_{\text{context}} + 0.10 \cdot S_{\text{rating}} + 0.05 \cdot B_{\text{pop}}$$
 Subject to:
 $$m \notin \{m_i : (u, m_i) \in R_{\text{like}}\} \quad (\text{unless context is } \textit{rewatch})$$
